@@ -1,0 +1,11 @@
+# torch>=2.7 是硬要求：transformers 5.19 在 import 阶段就调用 torch.accelerator，
+# 而 torch 2.5/2.6 在无 GPU 的机器上会抛 RuntimeError（不是返回 None），
+# 表现为 "Could not import module 'PreTrainedModel'"。
+# 纯 CPU 机器可装体积更小的官方轮子：
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu
+torch>=2.7,<3
+transformers==5.19.0
+sentence-transformers==6.1.0
+numpy==1.26.4
+httpx>=0.27
+python-dotenv==1.2.2

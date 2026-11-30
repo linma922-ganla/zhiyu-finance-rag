@@ -1,0 +1,29 @@
+# 凭证与本地配置
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+
+# 编辑器
+.idea/
+.vscode/
+
+# 运行产物
+logs/
+demo/*.sqlite3
+
+# 模型权重不随仓库分发
+models/
+
+# 授权新闻数据与本机索引
+data/*.sqlite3
+data/jin10_flash_text/
+data/jin10_month_*/
+
+# 旧工程备份
+*.zip

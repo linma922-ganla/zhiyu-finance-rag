@@ -1,0 +1,88 @@
+知域金融 RAG
+Copyright 2026 知域金融 RAG 贡献者
+
+本文件记录本仓库的第三方内容归属。仓库内不同部分的许可并不相同：
+
+  * 全部源代码（*.py、*.ps1）与本项目自行撰写的中文文档
+      Apache License 2.0，见 LICENSE。
+  * data/fincuge_wordfreq/维基金融词典Top500.json
+      知识共享 署名-相同方式共享 4.0 国际（CC BY-SA 4.0），
+      许可全文：https://creativecommons.org/licenses/by-sa/4.0/
+      该文件部分内容取自中文维基百科，因此以相同方式共享发布。
+  * demo/fixtures/demo_corpus.json
+      本项目自编的合成语料，不含任何真实新闻正文，随代码以 Apache-2.0 发布。
+
+
+一、词典中来自中文维基百科的内容
+
+共 397 条词条的中文释义取自中文维基百科对应条目的导言首句，署名对象为
+“中文维基百科贡献者”。每条的来源可逐条追溯：
+
+    JSON 中 entries[i].wikipedia_revision_url
+    形如 https://zh.wikipedia.org/w/index.php?oldid=<修订号>
+
+该链接指向取用时的具体修订版本，点击即可看到当时的全文、编辑历史与作者。
+依据 CC BY-SA 4.0 第 3 条，以超链接方式提供修订历史即满足署名要求。
+
+对应的条目名记录在 entries[i].wikipedia_title；取用范围与核验状态记录在
+entries[i].lookup 与 entries[i].status。
+
+
+二、模型补录内容
+
+共 103 条词条的状态为“模型补录”（entries[i].status）。这些词条不是维基原文，
+而是由语言模型依据公开资料撰写，并保留可追溯的查询记录：
+
+    entries[i].provenance.method                     取用方式（如“大模型整理”）
+    entries[i].provenance.previous_wikipedia_status  查维基时的结论（已核验／首句证据不足／未定位到可用条目）
+    entries[i].provenance.supplemental_sources       另外查证的来源
+    entries[i].lookup.candidate_pages                当时命中的候选条目及其修订链接
+
+为保持口径统一，这部分内容与上述维基衍生内容同处一个 JSON 文件，
+整份文件按 CC BY-SA 4.0 发布。
+
+
+三、行情关系的外部出处
+
+部分词条的 direct_subcategories、representative_indicators、price_benchmarks
+字段记录了品种之间的对应关系，其依据为下列公开页面（仅引用标题与链接，
+未复制页面正文）：
+
+  * 上海证券交易所 指数体系简介
+      https://www.sse.com.cn/market/sseindex/overview/
+  * 上海证券交易所 统计月报（沪深300指数）
+      https://www.sse.com.cn/aboutus/publication/monthly/index/
+  * 深圳证券交易所 指数总览
+      https://www.szse.cn/www/market/exponent/pandect/
+  * 标普道琼斯指数公司 标普500
+      https://www.spglobal.com/spdji/en/indices/equity/sp-500/
+  * 标普道琼斯指数公司 道琼斯工业平均指数
+      https://www.spglobal.com/spdji/en/indices/equity/dow-jones-industrial-average/
+  * 纳斯达克 综合指数
+      https://indexes.nasdaq.com/Index/Overview/COMP
+  * 纳斯达克100指数
+      https://indexes.nasdaq.com/index/Overview/NDX
+  * 伦敦金属交易所 有色金属
+      https://www.lme.com/en/Metals/Non-ferrous
+  * CME Group 贵金属期货品种
+      https://www.cmegroup.com/tools-information/liquidity-alerts/metals-channels.html
+  * ICE 布伦特原油
+      https://www.ice.com/brent-crude
+  * CME WTI原油期货
+      https://www.cmegroup.com/markets/energy/wti-crude-oil-futures.html
+
+这些页面本身的著作权归各机构所有，本仓库只记录“某品种对应某基准”这一事实关系。
+条目内的 relation_evidence[字段].sources 保存了逐条的标题与链接，
+relation_evidence[字段].scope 保存了适用口径说明。
+
+
+四、词频口径
+
+两份候选词表的统计口径与语料来源见 data/fincuge_wordfreq/方法说明.md。
+原始 FinCUGE-Instruction 语料的新闻正文不随本仓库发布。
+
+
+五、模型权重
+
+models/ 目录不随仓库分发。用户自行下载的 Qwen2.5 与 multilingual-MiniLM 权重
+分别以其模型卡声明的许可发布，请在使用前自行确认。
