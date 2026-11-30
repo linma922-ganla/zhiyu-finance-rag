@@ -1,4 +1,13 @@
-"""Synchronize licensed Jin10 MCP news into a local, source-linked RAG corpus."""
+"""Synchronize licensed Jin10 MCP news into a local, source-linked RAG corpus.
+
+    python jin10_ingest.py probe                  # handshake + read one page per feed
+    python jin10_ingest.py sync                   # top up from the last synced day to yesterday
+    python jin10_ingest.py sync --days 7          # re-read the last 7 days, today included
+    python jin10_ingest.py sync --date 2026-11-29 # re-read exactly one day
+
+The token comes from :mod:`credentials` (environment, then DPAPI), so the GUI
+and this tool always agree on which credential is in play.
+"""
 
 from __future__ import annotations
 
@@ -8,7 +17,6 @@ from datetime import date, datetime, time, timedelta, timezone
 from hashlib import sha256
 from html import unescape
 import json
-import os
 from pathlib import Path
 import re
 import sqlite3
@@ -20,6 +28,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from config import MARKET_TZ, SOURCE_DB as DEFAULT_DB
+from credentials import load_token
 
 
 ENDPOINT = "https://mcp.jin10.com/mcp"
@@ -239,23 +248,101 @@ def start_date(path: Path, last: date) -> date:
     return date.fromisoformat(value) + timedelta(days=1) if value else last
 
 
-def store_articles(path: Path, rows: list[dict], first: date, last: date, stops: dict) -> None:
+def resolve_range(today: date, days: int, explicit: date | None = None) -> tuple[date, date]:
+    """Inclusive ``(first, last)`` window for one sync run.
+
+    ``--date`` pins a single day. Otherwise the window ends today and spans
+    ``days`` days, so ``--days 1`` means today and ``--days 7`` means today plus
+    the six days before it. The plain incremental path never calls this: it asks
+    :func:`start_date` where the previous run stopped.
+    """
+    if explicit is not None:
+        return explicit, explicit
+    if days < 1:
+        raise ValueError("同步天数必须大于 0。")
+    return today - timedelta(days=days - 1), today
+
+
+def earliest_covered(rows_by_feed: dict[str, list[dict]], stops: dict[str, str],
+                     first: date, last: date) -> date | None:
+    """Oldest day that every feed provably scanned, or None when none is provable.
+
+    A feed that stopped with ``reached_earlier_date`` walked past the window, so
+    it covers the whole thing. A feed that hit ``server_end`` only covers back to
+    its oldest returned record — the Jin10 feeds routinely run out of pages after
+    roughly two days, which is why a 7-day request may honestly cover only 3.
+    """
+    if not rows_by_feed:
+        return None
+    start = first
+    for feed, rows in rows_by_feed.items():
+        if stops.get(feed) == "reached_earlier_date":
+            feed_start = first
+        elif rows:
+            feed_start = min(date.fromisoformat(row["market_date"]) for row in rows)
+        else:
+            return None
+        start = max(start, feed_start)
+    return start if start <= last else None
+
+
+def verify_token(token: str, *, direct: bool = False) -> str:
+    """Handshake, list tools and read one page per feed; return a short report.
+
+    Raises :class:`SyncError` with a reason the GUI can show as-is — none of the
+    messages contain the token or a response body.
+    """
+    token = (token or "").strip()
+    if not token:
+        raise SyncError("没有填写 Token。")
+    with httpx.Client(timeout=httpx.Timeout(20, connect=8), follow_redirects=False,
+                      trust_env=not direct) as client:
+        jin = Jin10(token, client)
+        jin.connect()
+        schemas = jin.tools()
+        missing = set(FEEDS.values()) - schemas.keys()
+        if missing:
+            raise SyncError("当前账号缺少接口：" + ", ".join(sorted(missing)))
+        counts = {}
+        for feed, name in FEEDS.items():
+            page = jin.page(name, schemas[name])
+            for item in page["items"]:
+                normalize(item, feed)
+            counts[name] = len(page["items"])
+    return "认证通过：" + "、".join(f"{name} 首批 {count} 条" for name, count in counts.items())
+
+
+def store_articles(path: Path, rows: list[dict], first: date, last: date, stops: dict,
+                   covered_from: date | None) -> int:
+    """Store rows, and record as complete only the days the server really reached.
+
+    ``sync_days`` is what the indexer reads as "this day is done". Marking a day
+    the feed never scanned back to would make every later incremental run skip a
+    gap that was never filled, so the caller passes the earliest provable day and
+    ``None`` when nothing is provable. Returns the number of days marked complete.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
+    start = covered_from
+    marked = 0
     with closing(sqlite3.connect(path)) as db, db:
         prepare_db(db)
-        db.executemany("""
-            INSERT INTO articles (id, feed, title, text, published_at, market_date, source_url)
-            VALUES (:id, :feed, :title, :text, :published_at, :market_date, :source_url)
-            ON CONFLICT(id) DO UPDATE SET title=excluded.title, text=excluded.text,
-              published_at=excluded.published_at, market_date=excluded.market_date,
-              source_url=excluded.source_url
-        """, rows)
-        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        days = ((first + timedelta(days=i)).isoformat() for i in range((last - first).days + 1))
-        db.executemany("""
-            INSERT OR REPLACE INTO sync_days (market_date, recorded_at, flash_stop, news_stop)
-            VALUES (?, ?, ?, ?)
-        """, ((day, now, stops["flash"], stops["news"]) for day in days))
+        if rows:
+            db.executemany("""
+                INSERT INTO articles (id, feed, title, text, published_at, market_date, source_url)
+                VALUES (:id, :feed, :title, :text, :published_at, :market_date, :source_url)
+                ON CONFLICT(id) DO UPDATE SET title=excluded.title, text=excluded.text,
+                  published_at=excluded.published_at, market_date=excluded.market_date,
+                  source_url=excluded.source_url
+            """, rows)
+        if start is not None and start <= last:
+            now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            days = ((start + timedelta(days=i)).isoformat() for i in range((last - start).days + 1))
+            db.executemany("""
+                INSERT OR REPLACE INTO sync_days (market_date, recorded_at, flash_stop, news_stop)
+                VALUES (?, ?, ?, ?)
+            """, ((day, now, stops["flash"], stops["news"]) for day in days))
+            marked = (last - start).days + 1
+    return marked
 
 
 def load_documents(day: date, path: Path = DEFAULT_DB) -> list[dict]:
@@ -315,16 +402,115 @@ def archive_flash_text(path: Path, first: date | None = None, last: date | None 
         return written
 
 
+def needs_sync(db: Path) -> bool:
+    """True when the corpus has nothing stored for yesterday or later."""
+    if not db.is_file():
+        return True
+    with closing(sqlite3.connect(db)) as connection:
+        try:
+            row = connection.execute("SELECT max(market_date) FROM sync_days").fetchone()
+        except sqlite3.Error:
+            return True
+    if not row or not row[0]:
+        return True
+    return date.fromisoformat(row[0]) < datetime.now(MARKET_TZ).date() - timedelta(days=1)
+
+
+def sync(db: Path, *, days: int | None = None, day: date | None = None,
+         max_pages: int = 100, direct: bool = False) -> dict:
+    """Run one sync and return the report the CLI prints as JSON.
+
+    ``days`` re-reads the last N days ending today, ``day`` re-reads exactly one
+    date, and neither means "top up from the last synced day through yesterday".
+    The GUI calls this directly so both front ends share one code path.
+    """
+    today = datetime.now(MARKET_TZ).date()
+    if days is not None:
+        if days < 1:
+            raise SyncError("同步天数必须大于 0。")
+        first, last = resolve_range(today, days)
+    elif day is not None:
+        if day > today:
+            raise SyncError("不能同步未来日期。")
+        first = last = day
+    else:
+        last = today - timedelta(days=1)
+        first = start_date(db, last)
+    if first > last:
+        return {"from": first.isoformat(), "to": last.isoformat(), "covered_from": None,
+                "days_marked": 0, "articles": 0, "feeds": {}, "flash_text_files": 0,
+                "up_to_date": True}
+    token = load_token()
+    if not token:
+        raise SyncError("尚未配置金十 Token。请在界面「同步 → 金十授权设置」中填写，"
+                        "或设置环境变量 JIN10_MCP_TOKEN。")
+    with httpx.Client(timeout=httpx.Timeout(30, connect=10), follow_redirects=False,
+                      trust_env=not direct) as client:
+        jin = Jin10(token, client)
+        jin.connect()
+        schemas = jin.tools()
+        missing = set(FEEDS.values()) - schemas.keys()
+        if missing:
+            raise SyncError("当前账号缺少接口：" + ", ".join(sorted(missing)))
+        rows, stops, report, per_feed = [], {}, {}, {}
+        for feed, name in FEEDS.items():
+            items, pages, stop = collect(jin, feed, schemas[name], first, last, max_pages)
+            rows.extend(items)
+            per_feed[feed] = items
+            stops[feed] = stop
+            report[feed] = {"items": len(items), "pages": pages, "stop": stop}
+    covered = earliest_covered(per_feed, stops, first, last)
+    marked = store_articles(db, rows, first, last, stops, covered_from=covered)
+    archived = archive_flash_text(db, first, last)
+    return {"from": first.isoformat(), "to": last.isoformat(),
+            "covered_from": covered.isoformat() if covered else None,
+            "days_marked": marked, "articles": len(rows), "feeds": report,
+            "flash_text_files": archived, "up_to_date": False}
+
+
+def format_report(report: dict, note: str = "") -> str:
+    """Turn a :func:`sync` report into the sentences the GUI shows.
+
+    The point is honesty about coverage: a 7-day request that the server only
+    answers back to three days must say so, instead of implying seven.
+    """
+    if report.get("up_to_date"):
+        return "本地已经是最新，没有需要补的日期。"
+    feeds = report.get("feeds", {})
+    flash = feeds.get("flash", {}).get("items", 0)
+    news = feeds.get("news", {}).get("items", 0)
+    lines = [f"同步完成（请求 {report['from']} 至 {report['to']}）。",
+             f"取回快讯 {flash} 条、资讯 {news} 条。"]
+    covered = report.get("covered_from")
+    marked = report.get("days_marked", 0)
+    if covered and marked:
+        lines.append(f"实际覆盖 {covered} 至 {report['to']}，共 {marked} 天标记为已完成。")
+        if covered > report["from"]:
+            lines.append(f"服务端只回溯到 {covered}，更早的日期未计入已同步，下次会再试。")
+    elif not marked:
+        lines.append("这次没有可确认的日期，未把任何一天标记为已同步。")
+    if note:
+        lines.append(note)
+    return "\n".join(lines)
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("action", choices=["probe", "sync", "export", "archive-text"])
     parser.add_argument("--date", type=date.fromisoformat, help="UTC+8 date, YYYY-MM-DD")
+    parser.add_argument("--days", type=int,
+                        help="同步最近 N 天（含今天），例如 --days 7；与 --date 互斥")
     parser.add_argument("--db", type=Path, default=DEFAULT_DB)
     parser.add_argument("--max-pages", type=int, default=100)
     parser.add_argument("--direct", action="store_true", help="Connect directly without the environment proxy")
     args = parser.parse_args()
     today = datetime.now(MARKET_TZ).date()
-    day = args.date or today - timedelta(days=1)
+    if args.date is not None and args.days is not None:
+        parser.error("--date 与 --days 不能同时使用。")
+    if args.days is not None and args.days < 1:
+        parser.error("--days 必须大于 0。")
+    day = today if args.days is not None else (args.date or today - timedelta(days=1))
     if args.max_pages < 1 or day > today:
         parser.error("不能指定未来日期，且 --max-pages 必须大于 0。")
     try:
@@ -335,18 +521,19 @@ def main() -> int:
             for doc in load_documents(day, args.db):
                 print(json.dumps(doc, ensure_ascii=False))
             return 0
-        token = os.environ.get("JIN10_MCP_TOKEN", "").strip()
-        if not token:
-            raise SyncError("未配置 JIN10_MCP_TOKEN，请运行 setup_jin10.ps1。")
-        with httpx.Client(timeout=httpx.Timeout(30, connect=10), follow_redirects=False,
-                          trust_env=not args.direct) as client:
-            jin = Jin10(token, client)
-            jin.connect()
-            schemas = jin.tools()
-            missing = set(FEEDS.values()) - schemas.keys()
-            if missing:
-                raise SyncError("当前账号缺少接口：" + ", ".join(sorted(missing)))
-            if args.action == "probe":
+        if args.action == "probe":
+            token = load_token()
+            if not token:
+                raise SyncError("尚未配置金十 Token。请在界面「同步 → 金十授权设置」中填写，"
+                                "或设置环境变量 JIN10_MCP_TOKEN。")
+            with httpx.Client(timeout=httpx.Timeout(30, connect=10), follow_redirects=False,
+                              trust_env=not args.direct) as client:
+                jin = Jin10(token, client)
+                jin.connect()
+                schemas = jin.tools()
+                missing = set(FEEDS.values()) - schemas.keys()
+                if missing:
+                    raise SyncError("当前账号缺少接口：" + ", ".join(sorted(missing)))
                 if "resources" in jin.capabilities:
                     result = jin.request("resources/list", {})
                     print(f"resources/list 可读，首批 {len(result.get('resources', []))} 项。")
@@ -355,18 +542,9 @@ def main() -> int:
                     for item in page["items"]:
                         normalize(item, feed)
                     print(f"{name} 可读，首批 {len(page['items'])} 条。")
-                return 0
-            first = day if args.date else start_date(args.db, day)
-            rows, stops, report = [], {}, {}
-            for feed, name in FEEDS.items():
-                items, pages, stop = collect(jin, feed, schemas[name], first, day, args.max_pages)
-                rows.extend(items)
-                stops[feed] = stop
-                report[feed] = {"items": len(items), "pages": pages, "stop": stop}
-        store_articles(args.db, rows, first, day, stops)
-        archived = archive_flash_text(args.db, first, day)
-        print(json.dumps({"from": first.isoformat(), "to": day.isoformat(), "feeds": report,
-                          "flash_text_files": archived},
+            return 0
+        print(json.dumps(sync(args.db, days=args.days, day=args.date,
+                              max_pages=args.max_pages, direct=args.direct),
                          ensure_ascii=False))
         return 0
     except SyncError as exc:

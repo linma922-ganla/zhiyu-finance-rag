@@ -10,6 +10,7 @@ environment variables (or a local ``.env`` file, which is git-ignored).
     ZHIYU_EMBED_DIR    multilingual MiniLM encoder
     ZHIYU_GEN_DIR      Qwen instruct model used for answer generation
     ZHIYU_GLOSSARY     financial glossary JSON
+    ZHIYU_AUTO_SYNC_DAYS  days of news the GUI tops up automatically (0 disables)
 """
 
 from __future__ import annotations
@@ -34,6 +35,13 @@ def _path(value: str | None, default: Path) -> Path:
     return Path(value) if value and value.strip() else default
 
 
+def _count(value: str | None, default: int) -> int:
+    try:
+        return int(value) if value and value.strip() else default
+    except ValueError:
+        return default
+
+
 DATA_DIR = _path(os.getenv("ZHIYU_DATA_DIR"), ROOT / "data")
 SOURCE_DB = _path(os.getenv("ZHIYU_SOURCE_DB"), DATA_DIR / "jin10.sqlite3")
 INDEX_DB = _path(os.getenv("ZHIYU_INDEX_DB"), DATA_DIR / "jin10_rag_events.sqlite3")
@@ -42,6 +50,12 @@ GEN_DIR = _path(os.getenv("ZHIYU_GEN_DIR"), ROOT / "models" / "qwen-05b")
 GLOSSARY_PATH = _path(
     os.getenv("ZHIYU_GLOSSARY"), DATA_DIR / "fincuge_wordfreq" / "维基金融词典Top500.json"
 )
+
+# How many days the GUI re-reads when it tops the corpus up automatically, and
+# the window behind the "更新近 7 日" menu item. 0 turns the automatic pass off
+# while leaving the menu usable.
+AUTO_SYNC_DAYS = _count(os.getenv("ZHIYU_AUTO_SYNC_DAYS"), 7)
+WINDOW_DAYS = 7
 
 # Shipped demo corpus: synthetic snippets only, never the licensed feed.
 DEMO_DIR = ROOT / "demo"

@@ -27,7 +27,26 @@ Token 形如 `sk-...`，等同于账号在该平台的调用凭证。**不要贴
 
 ## 3. 把 Token 交给程序
 
-### 3.1 推荐：用 `setup_jin10.ps1`
+三种方式优先级从高到低：环境变量 → 界面保存的 DPAPI 文件 → `setup_jin10.ps1` 写的 CLIXML。程序启动时按这个顺序取第一个非空值，读到 CLIXML 会自动转存成 DPAPI 文件，之后不再调用 PowerShell。
+
+### 3.1 界面里点几下（推荐给日常使用）
+
+```bash
+python main.py
+```
+
+第一次运行、还没凭证时会自动弹出「接入金十数据」；也可以随时从右上角 **同步 ▾ → 金十授权设置…** 打开。填 Token 后点「测试并保存」，程序先握手、各取一页验证，**通过才落盘**，失败会在对话框里说明原因（401／缺接口／连接超时）。
+
+保存成功后会**立刻自动同步最近 7 天并重建索引**。之后日常只用菜单里的两项：
+
+| 菜单项 | 等价命令 |
+|---|---|
+| 更新 1 日数据 | `python main.py --ingest sync --days 1` |
+| 更新近 7 日数据 | `python main.py --ingest sync --days 7` |
+
+界面保存的位置是 `%LOCALAPPDATA%\ZhiyuRag\Jin10\token.bin`（Windows DPAPI，仅当前账户可解）。它和下面 `setup_jin10.ps1` 的 `token.clixml` 是两份独立文件，能同时存在，读取时以 `token.bin` 为先。
+
+### 3.2 用 `setup_jin10.ps1`（需要每天定时同步时）
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File setup_jin10.ps1
@@ -57,10 +76,11 @@ powershell -ExecutionPolicy Bypass -File setup_jin10.ps1 -Mode Status   # 看凭
 | `-MaxPages 100` | 单次同步的分页上限 |
 | `-Direct` | 忽略系统代理直连；公司网络有透明代理或抓包工具时用得上 |
 | `-Date 2026-11-29` | 配合 `-Mode Run` 补指定日期 |
+| `-Days 7` | 配合 `-Mode Run` 重取最近 N 天（含今天）；与 `-Date` 互斥 |
 
 日志在 `%LOCALAPPDATA%\ZhiyuRag\Jin10\sync.log`，每次运行追加一段带时间戳的输出。
 
-### 3.2 手动：环境变量
+### 3.3 手动：环境变量
 
 不想用计划任务，就在项目根目录建 `.env`（已被 `.gitignore` 排除）：
 
@@ -74,7 +94,7 @@ JIN10_MCP_TOKEN=sk-你的token
 $env:JIN10_MCP_TOKEN = "sk-你的token"
 ```
 
-`.env` 由 `config.py` 里的 `load_dotenv()` 读取；程序只从环境变量取 Token，不读任何命令行参数——这样 Token 不会出现在进程列表和 shell 历史里。
+`.env` 由 `config.py` 里的 `load_dotenv()` 读取。Token 只走环境变量或加密文件，不接受命令行参数——这样它不会出现在进程列表、shell 历史和 Git 提交里。
 
 ## 4. 先 probe，再 sync
 

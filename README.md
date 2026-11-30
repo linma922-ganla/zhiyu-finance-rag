@@ -75,22 +75,56 @@ pip install torch --index-url https://download.pytorch.org/whl/cpu
 
 ## 接入自己的授权数据
 
-演示语料不能问答真实行情。要接真实数据，需要自己有金十 MCP 授权，Token 在 <https://mcp.jin10.com/app> 申请。完整步骤见 **[docs/jin10-setup.md](docs/jin10-setup.md)**（申请、保存凭证、探测、增量同步、故障对照）。
+演示语料不能问答真实行情。要接真实数据，需要自己有金十 MCP 授权，Token 在 <https://mcp.jin10.com/app> 申请。完整步骤见 **[docs/jin10-setup.md](docs/jin10-setup.md)**。
+
+### 界面里三步接入
+
+1. `python main.py` 打开界面。第一次运行、还没凭证时会自动弹出「接入金十数据」。
+2. 点说明里的链接去申请，把 `sk-...` 粘进输入框，点「测试并保存」。程序先握手、各取一页验证，**通过了才落盘**（Windows DPAPI 加密到 `%LOCALAPPDATA%\ZhiyuRag\Jin10\token.bin`，只有当前 Windows 账户能解）。
+3. 授权成功后**自动同步最近 7 天并重建索引**，结果作为一条消息写在聊天区。
+
+之后右上角「同步 ▾」随时可用：
+
+| 菜单项 | 作用 |
+|---|---|
+| 更新 1 日数据 | 重取今天，收盘后能看到当日完整行情 |
+| 更新近 7 日数据 | 重取今天及之前 6 天，把漏掉的日期补上 |
+| 金十授权设置… | 换 Token、查看当前掩码与来源 |
+| 查看同步状态 | 凭证来源、本地库路径、已有天数与日期范围 |
+
+库里落后于昨天时，界面**启动会自动跑一次 7 天同步**再建索引；设 `ZHIYU_AUTO_SYNC_DAYS=0` 可关掉自动、只保留手动菜单。
+
+### 同步会如实报告覆盖范围
+
+金十的 `list_flash` 翻若干页后就到底（实测 7 天窗口通常在 30~40 页后 `server_end`），所以"请求 7 天"经常只拿回 2~3 天。程序不会把没拿到的日期标成已同步，而是直说：
+
+```
+同步完成（请求 2026-11-24 至 2026-11-30）。
+取回快讯 711 条、资讯 40 条。
+实际覆盖 2026-11-28 至 2026-11-30，共 3 天标记为已完成。
+服务端只回溯到 2026-11-28，更早的日期未计入已同步，下次会再试。
+```
+
+这点很关键：`sync_days` 是索引器判断"这天是否完整"的唯一依据，把没取到的日子写进去，以后每次增量同步都会跳过那个空洞，永远补不上。
+
+### 命令行
+
+```bash
+python main.py --ingest probe                  # 检查账号能读哪些接口
+python main.py --ingest sync                   # 从上次同步日之后补到昨天
+python main.py --ingest sync --days 1          # 重取今天
+python main.py --ingest sync --days 7          # 重取最近 7 天（含今天）
+python main.py --ingest sync --date 2026-11-29 # 只重取某一天
+python main.py --ingest sync --direct          # 忽略系统代理直连
+python main.py --ingest export --date 2026-11-29
+```
 
 ```powershell
-# Windows：保存 Token 并（可选）注册计划任务
+# Windows：交互式保存 Token，并（可选）注册每天 07:10 的计划任务
 powershell -ExecutionPolicy Bypass -File setup_jin10.ps1
 ```
 
-或者手动设置环境变量 `JIN10_MCP_TOKEN`，然后：
-
-```bash
-python main.py --ingest probe                 # 检查账号能读哪些接口
-python main.py --ingest sync                  # 同步到昨天（UTC+8），并重取昨天整日
-python main.py --ingest sync --date 2026-11-29
-python main.py --ingest sync --direct         # 忽略系统代理直连
-python main.py --ingest export --date 2026-11-29
-```
+Token 读取顺序统一在 `credentials.py`：环境变量 `JIN10_MCP_TOKEN` → DPAPI 文件 → `setup_jin10.ps1` 留下的 CLIXML（读到后自动转存为 DPAPI 文件，之后不再调用 PowerShell）。
 
 同步写入 `data/jin10.sqlite3`（`articles` 与 `sync_days` 两张表），索引另存 `data/jin10_rag_events.sqlite3`。这两个文件以及按日导出的 TXT 都属于授权内容，`.gitignore` 已排除，不要提交。
 
@@ -154,12 +188,13 @@ python main.py --ingest export --date 2026-11-29
 python -m unittest discover -v
 ```
 
-48 个用例，其中 39 个完全离线（词典、切片、简报、日期范围），9 个用合成库跑真实链路。后者需要嵌入模型，缺失时自动跳过整组。
+91 个用例，其中 82 个完全离线（凭证、同步窗口、覆盖判定、词典、切片、简报、日期范围），9 个用合成库跑真实链路。后者需要嵌入模型，缺失时自动跳过整组。
 
 ```bash
 # 只跑离线部分
 python -m unittest discover -v -k finance_chunks
 python -m unittest discover -v -k finance_query -k finance_news
+python -m unittest discover -v -k credentials -k jin10_ingest
 ```
 
 ## 配置项
@@ -172,7 +207,8 @@ python -m unittest discover -v -k finance_query -k finance_news
 | `ZHIYU_GEN_DIR` | `models/qwen-05b` | 生成模型 |
 | `ZHIYU_GLOSSARY` | `data/fincuge_wordfreq/维基金融词典Top500.json` | 金融词典 |
 | `ZHIYU_GEN_DEVICE` | 自动（有 CUDA 用 CUDA） | 生成设备 |
-| `JIN10_MCP_TOKEN` | 空 | 金十 Token，仅同步需要 |
+| `ZHIYU_AUTO_SYNC_DAYS` | `7` | 界面启动自动补数据的窗口天数，`0` 关闭 |
+| `JIN10_MCP_TOKEN` | 空 | 金十 Token；优先级高于界面保存的 DPAPI 文件 |
 
 `--source` / `--index` 可临时覆盖前两项，`--demo` 会把两者都指向 `demo/`。
 

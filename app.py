@@ -30,6 +30,7 @@ import queue
 import sys
 import threading
 import traceback
+import webbrowser
 
 # ======================================================================
 # 0. 先静音，再谈别的
@@ -109,6 +110,12 @@ class Theme:
     AVATAR_ME    = "#FF9F0A"
     AVATAR_FG    = "#FFFFFF"
 
+    MENU_BG      = "#FFFFFF"
+    LINK_FG      = "#2E7DFF"
+    DANGER_FG    = "#D03050"
+    SYNC_FG      = "#5A5A5A"
+    SYNC_HOVER   = "#2E7DFF"
+
 
 BOT_NAME = "知域 RAG · 金融新闻库"
 WELCOME = "你好，我是金融新闻助手。可以按日期、品种或栏目提问，我会给出文字答案；证据不足时会说明原因。"
@@ -165,6 +172,12 @@ class ChatApp:
         self._placeholder_on = False
         self._btn_state = "normal"
 
+        # ---- 同步与授权状态 ----
+        self.syncing = False
+        self._rag = None
+        self._token_win = None
+        self._pending_days = None   # 授权完成后要跑的天数
+
         self._build_header()
         self._build_chat()
         self._build_composer()
@@ -178,6 +191,7 @@ class ChatApp:
         self._show_placeholder()
 
         self.root.after(60, self._poll_ui)
+        self.root.after(800, self._startup_check)
         self.root.focus_force()
 
         if start_backend:
@@ -239,6 +253,14 @@ class ChatApp:
         tk.Label(inner, text=self.bot_name, font=self.f_title,
                  bg=Theme.HEADER_BG, fg=Theme.TITLE_FG).pack()
 
+        # 右上角唯一的入口：更新数据与授权，都在这个弹出菜单里
+        self._sync_btn = tk.Label(inner, text="同步 ▾", font=self.f_sub, bg=Theme.HEADER_BG,
+                                  fg=Theme.SYNC_FG, cursor="hand2", padx=self._s(6))
+        self._sync_btn.place(relx=1.0, rely=0.5, anchor="e", x=-self._s(8))
+        self._sync_btn.bind("<Button-1>", self._post_sync_menu)
+        self._sync_btn.bind("<Enter>", lambda e: self._sync_btn.configure(fg=Theme.SYNC_HOVER))
+        self._sync_btn.bind("<Leave>", lambda e: self._sync_btn.configure(fg=Theme.SYNC_FG))
+
         line = tk.Frame(inner, bg=Theme.HEADER_BG)
         line.pack(pady=(self._s(2), 0))
         self._dot = tk.Canvas(line, width=self._s(9), height=self._s(9),
@@ -256,6 +278,306 @@ class ChatApp:
         self._status.configure(text=text)
         color = Theme.ONLINE_DOT if online else Theme.OFFLINE_DOT
         self._dot.itemconfigure(self._dot_id, fill=color, outline=color)
+
+    # ------------------------------------------------------------------
+    # 同步入口：更新 1 日 / 近 7 日、授权设置、状态
+    # ------------------------------------------------------------------
+    def _startup_check(self) -> None:
+        """第一次打开且还没授权时，把接入引导摆到用户面前。"""
+        if self.demo:
+            return
+        from credentials import status
+
+        if not status()["configured"]:
+            self._open_token_dialog(
+                first_run=True,
+                reason="还没有配置金十 Token。填好之后会自动同步最近 7 天的数据；"
+                       "也可以先点「稍后再说」，用已有的本地库问答。",
+            )
+
+    def _post_sync_menu(self, _event=None) -> None:
+        from config import WINDOW_DAYS
+
+        menu = tk.Menu(self.root, tearoff=0, font=self.f_sub, bg=Theme.MENU_BG,
+                       fg=Theme.TITLE_FG, activebackground=Theme.BTN_BG,
+                       activeforeground=Theme.BTN_FG, bd=0, relief="flat",
+                       activeborderwidth=0)
+        menu.add_command(label="更新 1 日数据", command=lambda: self._request_sync(1))
+        menu.add_command(label=f"更新近 {WINDOW_DAYS} 日数据",
+                         command=lambda: self._request_sync(WINDOW_DAYS))
+        menu.add_separator()
+        menu.add_command(label="金十授权设置…", command=lambda: self._open_token_dialog())
+        menu.add_command(label="查看同步状态", command=self._show_sync_status)
+        menu.update_idletasks()
+        x = self._sync_btn.winfo_rootx() + self._sync_btn.winfo_width() - menu.winfo_reqwidth()
+        y = self._sync_btn.winfo_rooty() + self._sync_btn.winfo_height()
+        try:
+            menu.tk_popup(x, y)
+        finally:
+            menu.grab_release()
+
+    def _request_sync(self, days: int) -> None:
+        if self.demo:
+            self._add_message("bot", "当前是演示库模式，只含自编合成语料，不能同步真实数据。"
+                                     "请用 python main.py 启动正式库。", kind="error")
+            return
+        if self.syncing:
+            self._add_message("bot", "上一轮同步还没结束，等它跑完再点。", kind="error")
+            return
+        from credentials import status
+
+        if not status()["configured"]:
+            self._pending_days = days
+            self._open_token_dialog(
+                reason=f"同步需要金十授权。填好 Token 后会立刻同步最近 {days} 天的数据。",
+            )
+            return
+        self._start_sync(days)
+
+    def _start_sync(self, days: int) -> None:
+        self.syncing = True
+        idx = self._add_message("bot", f"正在同步最近 {days} 天的数据…（期间提问会排队）",
+                                kind="typing")
+        self._set_status(f"正在同步 {days} 天数据…", online=True)
+        self.task_q.put(("sync", (days, idx)))
+
+    def _finish_sync(self, idx: int, text: str, error: bool) -> None:
+        self.syncing = False
+        if 0 <= idx < len(self.messages):
+            self.messages[idx] = {
+                "role": "bot", "text": text, "kind": "error" if error else "normal",
+            }
+            self._render(scroll_to_end=True)
+        else:
+            self._add_message("bot", text, kind="error" if error else "normal")
+        self._set_status("在线", online=True)
+
+    def _maybe_auto_sync(self) -> None:
+        """启动时若库里落后，先补数据再建索引。失败不阻断界面。"""
+        from config import AUTO_SYNC_DAYS, SOURCE_DB
+
+        if AUTO_SYNC_DAYS <= 0:
+            return
+        import credentials
+        import jin10_ingest
+
+        if not credentials.has_token():
+            return
+        target = self.source or SOURCE_DB
+        if not jin10_ingest.needs_sync(target):
+            return
+        self.ui_q.put(("syncing", None, AUTO_SYNC_DAYS))
+        try:
+            report = jin10_ingest.sync(target, days=AUTO_SYNC_DAYS)
+        except BaseException:
+            self._log(f"[{_now()}] 自动补数据失败:\n{traceback.format_exc()}")
+            self.ui_q.put(("auto_sync_note", None,
+                           "自动补数据没有成功，先用本地已有内容回答。"
+                           "可以在右上角「同步」菜单里手动重试。"))
+            return
+        self._log(f"[{_now()}] 自动补数据完成：{report}")
+        self.ui_q.put(("auto_sync_note", None,
+                       self._format_sync_report(report, "接着重建索引，请稍候。")))
+
+    def _refresh_after_sync(self) -> str:
+        """Rebuild the index after new rows land; report failure as text, not an exception."""
+        from finance_rag import FinanceRag
+
+        options = {}
+        if self.source:
+            options["source"] = self.source
+        if self.index:
+            options["index"] = self.index
+        try:
+            self._rag = FinanceRag(**options)
+            stats = self._rag.refresh()
+        except BaseException as exc:
+            self._log(f"[{_now()}] 同步后重建索引失败:\n{traceback.format_exc()}")
+            return f"数据已写入，但索引没有建成（{_friendly_error(exc)}），问答可能还看不到新内容。"
+        return (f"索引已更新：{stats['articles']} 条记录、{stats['chunks']} 个分块，"
+                f"最新同步日 {stats['dates'][-1]}。")
+
+    @staticmethod
+    def _describe_sync_error(exc: BaseException) -> str:
+        from jin10_ingest import SyncError
+
+        if isinstance(exc, SyncError):
+            return str(exc)
+        return _friendly_error(exc)
+
+    @staticmethod
+    def _format_sync_report(report: dict, note: str) -> str:
+        from jin10_ingest import format_report
+
+        return format_report(report, note)
+
+    def _show_sync_status(self) -> None:
+        from credentials import status
+
+        info = status()
+        lines = [f"金十授权：{info['masked']}" if info["configured"] else "金十授权：未配置",
+                 f"凭证位置：{info['source']}"]
+        if info["configured"] and not info["valid"]:
+            lines.append("提示：已保存的值格式不太像 Token，建议重新填写。")
+        lines.extend(self._corpus_lines())
+        self._add_message("bot", "\n".join(lines))
+
+    def _corpus_lines(self) -> list[str]:
+        import sqlite3
+
+        from config import SOURCE_DB
+
+        target = self.source or SOURCE_DB
+        if not target.is_file():
+            return [f"本地库：{target}（尚未创建）"]
+        try:
+            with sqlite3.connect(target) as db:
+                days = [row[0] for row in db.execute(
+                    "SELECT DISTINCT market_date FROM articles ORDER BY market_date")]
+        except sqlite3.Error as exc:
+            return [f"本地库：{target}（读取失败：{type(exc).__name__}）"]
+        if not days:
+            return [f"本地库：{target}（暂无数据）"]
+        return [f"本地库：{target}",
+                f"已有数据：{len(days)} 天，{days[0]} 至 {days[-1]}（UTC+8）"]
+
+    # ------------------------------------------------------------------
+    # 金十授权引导
+    # ------------------------------------------------------------------
+    def _open_token_dialog(self, first_run: bool = False, reason: str | None = None) -> None:
+        from credentials import looks_valid, save_token, status
+
+        if self._token_win is not None and self._token_win.winfo_exists():
+            self._token_win.deiconify()
+            self._token_win.lift()
+            self._token_win.focus_force()
+            return
+
+        win = tk.Toplevel(self.root)
+        self._token_win = win
+        win.title("金十数据授权")
+        win.configure(bg=Theme.COMPOSER_BG)
+        win.transient(self.root)
+        win.resizable(False, False)
+
+        pad = self._s(18)
+        body = tk.Frame(win, bg=Theme.COMPOSER_BG)
+        body.pack(fill="both", expand=True, padx=pad, pady=pad)
+        wrap = self._s(400)
+
+        tk.Label(body, text="接入金十数据", font=self.f_title, bg=Theme.COMPOSER_BG,
+                 fg=Theme.TITLE_FG, anchor="w").pack(fill="x")
+        tk.Label(body,
+                 text=reason or "配置金十 MCP Token 后，程序会自动同步最近 7 天的快讯并建立索引。",
+                 font=self.f_sub, bg=Theme.COMPOSER_BG, fg=Theme.SUB_FG,
+                 justify="left", wraplength=wrap, anchor="w").pack(fill="x",
+                                                                  pady=(self._s(6), self._s(12)))
+        link = tk.Label(body, text="① 打开 mcp.jin10.com/app ，登录后点「激活」复制 Token",
+                        font=self.f_sub, bg=Theme.COMPOSER_BG, fg=Theme.LINK_FG,
+                        cursor="hand2", anchor="w")
+        link.pack(fill="x")
+        link.bind("<Button-1>", lambda e: webbrowser.open("https://mcp.jin10.com/app"))
+        tk.Label(body, text="② 粘贴到下面；③ 点「测试并保存」，通过后立即同步",
+                 font=self.f_sub, bg=Theme.COMPOSER_BG, fg=Theme.SUB_FG,
+                 justify="left", anchor="w").pack(fill="x", pady=(self._s(4), 0))
+
+        row = tk.Frame(body, bg=Theme.COMPOSER_BG)
+        row.pack(fill="x", pady=(self._s(12), 0))
+        entry = tk.Entry(row, font=self.f_input, show="•", bd=0, highlightthickness=1,
+                         highlightbackground=Theme.HEADER_LINE, highlightcolor=Theme.BTN_BG,
+                         bg=Theme.FIELD_BG, fg=Theme.FIELD_FG,
+                         insertbackground=Theme.FIELD_FG, width=32)
+        entry.pack(side="left", fill="x", expand=True, ipady=self._s(6), ipadx=self._s(6))
+        peek = tk.Label(row, text="显示", font=self.f_sub, bg=Theme.COMPOSER_BG,
+                        fg=Theme.LINK_FG, cursor="hand2", padx=self._s(8))
+        peek.pack(side="right")
+
+        def toggle() -> None:
+            entry.configure(show="" if entry.cget("show") else "•")
+            peek.configure(text="隐藏" if not entry.cget("show") else "显示")
+
+        peek.bind("<Button-1>", lambda e: toggle())
+
+        current = status()
+        hint = tk.Label(body, text=(f"当前已保存：{current['masked']}" if current["configured"]
+                                    else "尚未保存任何 Token"),
+                        font=self.f_sub, bg=Theme.COMPOSER_BG, fg=Theme.SUB_FG,
+                        justify="left", wraplength=wrap, anchor="w")
+        hint.pack(fill="x", pady=(self._s(8), 0))
+
+        actions = tk.Frame(body, bg=Theme.COMPOSER_BG)
+        actions.pack(fill="x", pady=(self._s(14), 0))
+
+        submit = tk.Button(actions, text="测试并保存", font=self.f_sub, bg=Theme.BTN_BG,
+                           fg=Theme.BTN_FG, activebackground=Theme.BTN_HOVER,
+                           activeforeground=Theme.BTN_FG, bd=0, relief="flat",
+                           padx=self._s(14), pady=self._s(6), cursor="hand2",
+                           command=lambda: start())
+        submit.pack(side="right")
+        tk.Button(actions, text="稍后再说", font=self.f_sub, bg=Theme.COMPOSER_BG,
+                  fg=Theme.SUB_FG, activebackground=Theme.COMPOSER_BG,
+                  activeforeground=Theme.TITLE_FG, bd=0, relief="flat",
+                  padx=self._s(10), pady=self._s(6), cursor="hand2",
+                  command=lambda: self._close_token_dialog()).pack(side="right")
+
+        def start() -> None:
+            token = entry.get().strip()
+            if not looks_valid(token):
+                hint.configure(text="这看起来不像 Token：应当是 sk- 开头的一长串、不含空格。",
+                               fg=Theme.DANGER_FG)
+                return
+            submit.configure(state="disabled", text="正在验证…")
+            hint.configure(text="正在握手并读取首屏数据，请稍候…", fg=Theme.SUB_FG)
+
+            def work() -> None:
+                try:
+                    from jin10_ingest import verify_token
+                    report = verify_token(token)
+                except BaseException as exc:
+                    self._log(f"[{_now()}] 授权验证失败:\n{traceback.format_exc()}")
+                    self.root.after(0, lambda: failed(exc))
+                    return
+                self.root.after(0, lambda: succeeded(report))
+
+            def failed(exc: BaseException) -> None:
+                submit.configure(state="normal", text="测试并保存")
+                hint.configure(text="验证失败：" + self._describe_sync_error(exc),
+                               fg=Theme.DANGER_FG)
+
+            def succeeded(report: str) -> None:
+                try:
+                    save_token(token)
+                except (OSError, ValueError) as exc:
+                    failed(exc)
+                    return
+                self._log(f"[{_now()}] 金十授权已保存")
+                hint.configure(text=report + "，授权已保存。", fg=Theme.ONLINE_DOT)
+                submit.configure(state="normal", text="完成")
+                self.root.after(700, self._close_token_dialog)
+                self.root.after(900, self._auto_sync_after_auth)
+
+            threading.Thread(target=work, daemon=True).start()
+
+        entry.focus_set()
+        win.bind("<Return>", lambda e: start())
+        win.update_idletasks()
+        x = self.root.winfo_rootx() + (self.root.winfo_width() - win.winfo_reqwidth()) // 2
+        y = self.root.winfo_rooty() + self._s(80)
+        win.geometry(f"+{max(0, x)}+{max(0, y)}")
+
+    def _close_token_dialog(self) -> None:
+        if self._token_win is not None and self._token_win.winfo_exists():
+            self._token_win.destroy()
+        self._token_win = None
+
+    def _auto_sync_after_auth(self) -> None:
+        """授权刚完成：立刻把最近 7 天拉下来，这正是引导的终点。"""
+        from config import AUTO_SYNC_DAYS
+
+        days = self._pending_days or AUTO_SYNC_DAYS or 7
+        self._pending_days = None
+        if not self.demo:
+            self._start_sync(days)
 
     # ------------------------------------------------------------------
     # 聊天记录区
@@ -450,7 +772,7 @@ class ChatApp:
         tid = self._next_tid
         self._next_tid += 1
         self.typing_msgs[tid] = self._add_message("bot", "正在输入…", kind="typing")
-        self.task_q.put((tid, question))
+        self.task_q.put(("ask", (tid, question)))
 
     def _add_message(self, role: str, text: str, kind: str = "normal") -> int:
         self.messages.append({"role": role, "text": text, "kind": kind})
@@ -475,6 +797,13 @@ class ChatApp:
                             self._resolve(tid, notice, error=True)
                     else:
                         self._add_message("bot", notice, kind="error")
+                elif kind == "syncing":
+                    self._set_status(f"正在同步 {payload} 天数据…", online=True)
+                elif kind == "sync_done":
+                    text, error = payload
+                    self._finish_sync(tid, text, error)
+                elif kind == "auto_sync_note":
+                    self._add_message("bot", payload)
         except queue.Empty:
             pass
         self.root.after(60, self._poll_ui)
@@ -595,19 +924,21 @@ class ChatApp:
             pass
 
     def _worker_loop(self) -> None:
-        # ---- 阶段一：预热（加载嵌入模型 + 幂等建索引）----
+        # ---- 阶段一：补数据 + 预热（加载嵌入模型 + 幂等建索引）----
         try:
-            self._log(f"[{_now()}] 预热：加载模型并检查索引 ...")
+            self._log(f"[{_now()}] 预热：检查本地数据并加载模型 ...")
             from finance_rag import FinanceRag
+
+            if not self.demo:
+                self._maybe_auto_sync()
 
             options = {}
             if self.source:
                 options["source"] = self.source
             if self.index:
                 options["index"] = self.index
-            rag = FinanceRag(**options)
-            stats = rag.refresh(force=self.force_reindex)
-            answer_question = rag.answer
+            self._rag = FinanceRag(**options)
+            stats = self._rag.refresh(force=self.force_reindex)
             self._log(f"[{_now()}] 预热完成：{stats['articles']} 条原始记录，"
                       f"{stats['chunks']} 个索引分块，最新同步日 {stats['dates'][-1]}")
             self.ui_q.put(("ready", None, None))
@@ -616,14 +947,19 @@ class ChatApp:
             self.ui_q.put(("fatal", None, None))
             return
 
-        # ---- 阶段二：串行处理提问（避免多个问题同时抢模型）----
+        # ---- 阶段二：串行处理同步与提问（避免同时抢模型和写库）----
         while True:
-            tid, question = self.task_q.get()
+            kind, payload = self.task_q.get()
+            if kind == "sync":
+                days, idx = payload
+                self._run_sync(days, idx)
+                continue
+            tid, question = payload
             try:
                 self._log(f"[{_now()}] 提问: {question}")
                 from finance_rag import format_answer
 
-                result = answer_question(question)
+                result = self._rag.answer(question)
                 route = result.get("route", "unknown")
                 detail = result["answer"].splitlines()[-1] if route == "refusal" else f"证据 {len(result['sources'])} 条"
                 self._log(f"[{_now()}] {route} {detail}")
@@ -632,6 +968,22 @@ class ChatApp:
                 # 详细堆栈只进日志
                 self._log(f"[{_now()}] 回答失败:\n{traceback.format_exc()}")
                 self.ui_q.put(("error", tid, _friendly_error(exc)))
+
+    def _run_sync(self, days: int, idx: int) -> None:
+        """后台线程里跑一次同步，再把结果作为一条机器人消息交回主线程。"""
+        try:
+            from config import SOURCE_DB
+            from jin10_ingest import sync
+
+            target = self.source or SOURCE_DB
+            report = sync(target, days=days)
+            self._log(f"[{_now()}] 同步完成：{report}")
+            note = self._refresh_after_sync()
+            self.ui_q.put(("sync_done", idx, (self._format_sync_report(report, note), False)))
+        except BaseException as exc:
+            self._log(f"[{_now()}] 同步失败:\n{traceback.format_exc()}")
+            self.ui_q.put(("sync_done", idx,
+                           ("同步没有完成：" + self._describe_sync_error(exc), True)))
 
     # ------------------------------------------------------------------
     def _on_close(self) -> None:

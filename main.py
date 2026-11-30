@@ -7,6 +7,7 @@
     python main.py --demo --cli "..."                # 使用随包合成演示库
     python main.py --source X.sqlite3 --index Y.sqlite3
     python main.py --ingest sync [--date 2026-11-29] # 调用金十同步工具
+    python main.py --ingest sync --days 7            # 同步最近 7 天（含今天）
 """
 
 from __future__ import annotations
@@ -30,6 +31,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--ingest", choices=["probe", "sync", "export", "archive-text"],
                         help="调用金十同步工具（需要 JIN10_MCP_TOKEN）")
     parser.add_argument("--date", help="配合 --ingest 使用的 UTC+8 日期")
+    parser.add_argument("--days", type=int,
+                        help="配合 --ingest sync：同步最近 N 天（含今天），例如 1 或 7")
     parser.add_argument("--max-pages", type=int, help="配合 --ingest 的分页上限")
     parser.add_argument("--direct", action="store_true",
                         help="配合 --ingest：忽略系统代理直连金十")
@@ -82,6 +85,8 @@ def run_ingest(args: argparse.Namespace) -> int:
     argv = [args.ingest]
     if args.date:
         argv += ["--date", args.date]
+    if args.days is not None:
+        argv += ["--days", str(args.days)]
     if args.source:
         argv += ["--db", str(args.source)]
     if args.max_pages is not None:

@@ -4,6 +4,8 @@ param(
     [string]$Python = '',
     [datetime]$At = [datetime]::Today.AddHours(7).AddMinutes(10),
     [string]$Date,
+    [ValidateRange(0, 366)]
+    [int]$Days = 0,
     [ValidateRange(1, 10000)]
     [int]$MaxPages = 100,
     [switch]$Direct
@@ -66,7 +68,7 @@ function Invoke-Jin10 {
 }
 
 if ($Mode -eq 'Setup') {
-    if ($Date) { throw 'Use -Date with -Mode Run for backfills.' }
+    if ($Date -or $Days -gt 0) { throw 'Use -Date or -Days with -Mode Run for backfills.' }
     $secret = Read-Host 'Paste your Jin10 MCP Token here (hidden input)' -AsSecureString
     try {
         if ($secret.Length -eq 0) { throw 'The token cannot be empty.' }
@@ -120,7 +122,9 @@ try {
         throw 'Missing encrypted token. Run -Mode Setup first.'
     }
     $extra = @('--max-pages', "$MaxPages")
+    if ($Date -and $Days -gt 0) { throw 'Use either -Date or -Days, not both.' }
     if ($Date) { $extra += @('--date', $Date) }
+    if ($Days -gt 0) { $extra += @('--days', "$Days") }
     if ($Direct) { $extra += '--direct' }
     $secret = Import-Clixml -LiteralPath $credential
     try {
