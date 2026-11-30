@@ -28,8 +28,6 @@ MARKET_QUESTION = re.compile(r"^A股(?:市场)?(?:(?:最近|近期)?表现(?:怎
 SECTOR_QUESTION = re.compile(r"^(?:A股)?(科技|银行)板块(?:最近|近期|的)?(?:表现|走势|走的)*(?:怎么样|如何)[?？。]*$", re.I)
 REGIONAL_QUESTION = re.compile(r"^(中东(?:地区|局势)?|美(?:国)?[与和]?伊(?:朗)?(?:战争|冲突|局势)?)"
                                r"(?:最近|近期)?(?:发生了什么(?:事情)?|怎么样|如何|有什么进展)[?？。]*$")
-SYSTEM_TIME_QUESTION = re.compile(r"^(?:香港)?(?:什么时候|何时|哪年哪季)(?:开始|正式)?(?:使用|启用|上线)(?:香港)?黄金中央[清结]算系统[?？。]*$|"
-                                  r"^(?:香港)?黄金中央[清结]算系统(?:在)?(?:什么时候|何时)(?:正式)?(?:启用|上线|使用)[?？。]*$")
 RESEARCH_UPDATES = re.compile(r"签署|签订|入股|合作|推出|拟收购|回购|获批|获授|量产|投产|订单|发布|上调|中标")
 QUOTE_MOVE = re.compile(r"盘初|盘中|盘前|盘后|跌|涨|回调|转跌|转涨|涨幅|跌幅")
 FLASH_PREFIX = re.compile(r"^金十数据\d{1,2}月\d{1,2}日讯[，,]\s*")
@@ -392,16 +390,6 @@ def match_news_brief(question: str, rows: list[dict]) -> dict | None:
                 if len(selections) == 3:
                     break
         return brief_result("本地快讯中的美伊局势进展", selections) if selections else None
-
-    if SYSTEM_TIME_QUESTION.fullmatch(question):
-        for row in rows:
-            title, body = news_heading(row["title"], row["text"])
-            if "黄金中央清算系统" not in title or "将于明年首季正式启用" not in body:
-                continue
-            year = date.fromisoformat(row["market_date"]).year + 1
-            return {"answer": f"香港计划在 {year} 年第一季度正式启用香港黄金中央清算系统。"
-                              f"该时间来自 {row['market_date']} 发布的快讯。",
-                    "sources": [{**row, "source_id": row["id"], "ref": 1}], "route": "news_brief"}
 
     if speech := SPEECH_QUESTION.fullmatch(question):
         speaker = speech[1]

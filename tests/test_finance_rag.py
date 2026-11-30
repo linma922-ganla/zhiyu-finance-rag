@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from datetime import date
@@ -61,7 +62,11 @@ class DemoCorpusTests(unittest.TestCase):
         cls.tmp.cleanup()
 
     def test_index_covers_every_synthetic_article(self):
-        self.assertEqual(self.stats["articles"], 14)
+        corpus = json.loads(
+            (Path(__file__).resolve().parent.parent / "demo" / "fixtures" / "demo_corpus.json")
+            .read_text(encoding="utf-8")
+        )
+        self.assertEqual(self.stats["articles"], len(corpus["items"]))
         self.assertEqual(self.stats["dates"], ["2026-11-26", "2026-11-28", "2026-11-29"])
 
     def test_collection_brief_lists_members_and_the_missing_one(self):

@@ -52,14 +52,6 @@ class NewsBriefTests(unittest.TestCase):
         self.assertEqual(len(result["sources"]), 3)
         self.assertIn("霍尔木兹", result["answer"])
 
-    def test_launch_date_is_computed_from_publication_year(self):
-        rows = [row("d2", "香港黄金中央清算系统将启用",
-                    "香港特区政府宣布，香港黄金中央清算系统将于明年首季正式启用。",
-                    market_date="2026-11-26", feed="flash")]
-        result = match_news_brief("香港黄金中央清算系统什么时候启用", rows)
-        self.assertIsNotNone(result)
-        self.assertIn("2027 年第一季度", result["answer"])
-
     def test_unrelated_question_returns_nothing(self):
         self.assertIsNone(match_news_brief("如何申请退款", []))
 
