@@ -61,7 +61,9 @@ ls models/multilingual-minilm
 
 程序用 `local_files_only=True` 加载，**不会**在你运行时偷偷联网补文件；目录不全就直接报路径错误，不会静默降级。
 
-**没有 NVIDIA 显卡的机器**装 CPU 版 torch，能省下约 2 GB：
+### 纯 CPU 机器
+
+没有 NVIDIA 显卡的机器先装 CPU 版 torch，能省下约 2 GB：
 
 ```bash
 pip install torch --index-url https://download.pytorch.org/whl/cpu
