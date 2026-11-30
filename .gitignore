@@ -25,5 +25,8 @@ data/*.sqlite3
 data/jin10_flash_text/
 data/jin10_month_*/
 
+# 本机助手工作记录
+.workbuddy/
+
 # 旧工程备份
 *.zip
