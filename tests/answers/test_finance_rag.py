@@ -4,7 +4,7 @@ import unittest
 from datetime import date
 from pathlib import Path
 
-from demo.build_demo_db import build
+from demo.build_demo_db import FIXTURES, build
 from zhiyu_finance.config import EMBED_DIR
 from zhiyu_finance.finance_rag import FinanceRag, date_scope
 
@@ -63,8 +63,7 @@ class DemoCorpusTests(unittest.TestCase):
 
     def test_index_covers_every_synthetic_article(self):
         corpus = json.loads(
-            (Path(__file__).resolve().parent.parent / "demo" / "fixtures" / "demo_corpus.json")
-            .read_text(encoding="utf-8")
+            FIXTURES.read_text(encoding="utf-8")
         )
         self.assertEqual(self.stats["articles"], len(corpus["items"]))
         self.assertEqual(self.stats["dates"], ["2026-11-26", "2026-11-28", "2026-11-29"])

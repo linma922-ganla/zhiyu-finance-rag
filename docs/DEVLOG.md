@@ -33,7 +33,7 @@
 - 连续的 `1.`、`2.`、`3.` 能作为条目边界时，保留栏目、组号和条号。编号不连贯时按普通正文处理，避免把小数或散落数字切成条目。
 - 短事件完整保留。超过嵌入长度时优先沿句子边界拆。单句仍过长时按模型长度切分。
 
-这样「重要财经数据一览第 2 条是什么」可以定位到栏目里的第二条，再取正文。 [切片代码](../zhiyu_finance/finance_chunks.py) · [切片测试](../tests/test_finance_chunks.py)
+这样「重要财经数据一览第 2 条是什么」可以定位到栏目里的第二条，再取正文。 [切片代码](../zhiyu_finance/finance_chunks.py) · [切片测试](../tests/retrieval/test_finance_chunks.py)
 
 ## 金融词典
 
@@ -70,7 +70,7 @@
 | 问未同步日的沪指收盘 | 日期缺口被识别，输出最近同步日期。 |
 | 回归测试 | 81 项单元与组件测试、9 项合成库端到端测试全部通过。 |
 
-整理目录时发现一个测试把固定日期演示库和运行时的「昨日」混用，跨日后先触发日期缺口，走不到原本要检查的钯金分支。测试改用固定日期。相对日期解析继续由独立用例覆盖。 [测试代码](../tests/test_finance_rag.py) · [回归测试修复](https://github.com/linma922-ganla/zhiyu-finance-rag/commit/26dd48c)
+整理目录时发现一个测试把固定日期演示库和运行时的「昨日」混用，跨日后先触发日期缺口，走不到原本要检查的钯金分支。测试改用固定日期。相对日期解析继续由独立用例覆盖。 [测试代码](../tests/answers/test_finance_rag.py) · [回归测试修复](https://github.com/linma922-ganla/zhiyu-finance-rag/commit/26dd48c)
 
 已安装本地 MiniLM 后，可从仓库根目录重跑。
 

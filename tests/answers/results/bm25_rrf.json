@@ -1,0 +1,359 @@
+{
+  "mode": "bm25_rrf",
+  "summary": {
+    "correct": 12,
+    "total": 14,
+    "answerable": 11,
+    "false_refusals": 0,
+    "unanswerable": 3,
+    "unsupported_answers": 0
+  },
+  "timing": [
+    {
+      "question": "2026-11-24 WTI 收盘价是多少美元/桶？",
+      "style": "代码",
+      "subject": "WTI收盘",
+      "date": "2026-11-24",
+      "answer": "新闻发布时间范围：2026-11-24 至 2026-11-24（UTC+8，共 1 个已同步日）。\n2026-11-24 WTI 收盘价是 69.43 美元/桶。",
+      "answerable": true,
+      "route": "evidence_answer",
+      "correct": true,
+      "acceptable_ids": [
+        "demo:flash:005"
+      ],
+      "cited": [
+        "demo:flash:005"
+      ],
+      "rank": 1,
+      "seconds": {
+        "retrieve": 0.018102599991834722,
+        "generate": 6.990952799998922,
+        "verify": 0.1253314999921713,
+        "total": 7.588893799998914
+      }
+    },
+    {
+      "question": "2026-11-24 WTI 收盘价是多少美元/桶？",
+      "style": "代码",
+      "subject": "WTI收盘",
+      "date": "2026-11-24",
+      "answer": "新闻发布时间范围：2026-11-24 至 2026-11-24（UTC+8，共 1 个已同步日）。\n2026-11-24 WTI 收盘价是 69.43 美元/桶。",
+      "answerable": true,
+      "route": "evidence_answer",
+      "correct": true,
+      "acceptable_ids": [
+        "demo:flash:005"
+      ],
+      "cited": [
+        "demo:flash:005"
+      ],
+      "rank": 1,
+      "seconds": {
+        "retrieve": 0.013142899988451973,
+        "generate": 1.3855906000098912,
+        "verify": 0.09607399998640176,
+        "total": 1.5048352000012528
+      }
+    }
+  ],
+  "cases": [
+    {
+      "question": "2026-11-23 现货黄金收盘价是多少美元/盎司？",
+      "style": "全称",
+      "subject": "现货黄金收盘",
+      "date": "2026-11-23",
+      "answer": "新闻发布时间范围：2026-11-23 至 2026-11-23（UTC+8，共 1 个已同步日）。\n现货黄金收报 4041.25 美元/盎司。",
+      "answerable": true,
+      "route": "evidence_answer",
+      "correct": true,
+      "acceptable_ids": [
+        "demo:flash:002"
+      ],
+      "cited": [
+        "demo:flash:002"
+      ],
+      "rank": 1,
+      "seconds": {
+        "retrieve": 0.025672900010249577,
+        "generate": 0.33584079999127425,
+        "verify": 0.10225359999458306,
+        "total": 0.47053340000275057
+      }
+    },
+    {
+      "question": "2026-11-23 现货金收盘价是多少？",
+      "style": "简称",
+      "subject": "现货黄金收盘",
+      "date": "2026-11-23",
+      "answer": "新闻发布时间范围：2026-11-23 至 2026-11-23（UTC+8，共 1 个已同步日）。\n现货黄金收盘价是 4041.25 美元/盎司。",
+      "answerable": true,
+      "route": "evidence_answer",
+      "correct": true,
+      "acceptable_ids": [
+        "demo:flash:002"
+      ],
+      "cited": [
+        "demo:flash:002"
+      ],
+      "rank": 1,
+      "seconds": {
+        "retrieve": 0.01218029999290593,
+        "generate": 0.9343581000139238,
+        "verify": 0.103823099998408,
+        "total": 1.0568978999945102
+      }
+    },
+    {
+      "question": "2026-11-23 XAUUSD 收盘价是多少？",
+      "style": "代码",
+      "subject": "现货黄金收盘",
+      "date": "2026-11-23",
+      "answer": "新闻发布时间范围：2026-11-23 至 2026-11-23（UTC+8，共 1 个已同步日）。\n现货黄金收盘价为 4041.25 美元/盎司。",
+      "answerable": true,
+      "route": "evidence_answer",
+      "correct": true,
+      "acceptable_ids": [
+        "demo:flash:002"
+      ],
+      "cited": [
+        "demo:flash:002"
+      ],
+      "rank": 2,
+      "seconds": {
+        "retrieve": 0.012038300003041513,
+        "generate": 0.9619303999934345,
+        "verify": 0.09060840000165626,
+        "total": 1.070232500002021
+      }
+    },
+    {
+      "question": "2026-11-23 那天收市的时候，现货黄金一盎司卖多少美元？",
+      "style": "口语",
+      "subject": "现货黄金收盘",
+      "date": "2026-11-23",
+      "answer": "新闻发布时间范围：2026-11-23 至 2026-11-23（UTC+8，共 1 个已同步日）。\n现货黄金收报 4041.25 美元/盎司。",
+      "answerable": true,
+      "route": "evidence_answer",
+      "correct": true,
+      "acceptable_ids": [
+        "demo:flash:002"
+      ],
+      "cited": [
+        "demo:flash:002"
+      ],
+      "rank": 1,
+      "seconds": {
+        "retrieve": 0.029369399999268353,
+        "generate": 0.3497155999939423,
+        "verify": 0.10603939999418799,
+        "total": 0.49012049999146257
+      }
+    },
+    {
+      "question": "2026-11-24 现货黄金收盘价是多少美元/盎司？",
+      "style": "全称",
+      "subject": "现货黄金收盘",
+      "date": "2026-11-24",
+      "answer": "新闻发布时间范围：2026-11-24 至 2026-11-24（UTC+8，共 1 个已同步日）。\n现货黄金收报 4055.75 美元/盎司。",
+      "answerable": true,
+      "route": "evidence_answer",
+      "correct": true,
+      "acceptable_ids": [
+        "demo:flash:004"
+      ],
+      "cited": [
+        "demo:flash:004"
+      ],
+      "rank": 1,
+      "seconds": {
+        "retrieve": 0.025271099992096424,
+        "generate": 0.40838049999729265,
+        "verify": 0.09984480000275653,
+        "total": 0.5375643000006676
+      }
+    },
+    {
+      "question": "2026-11-24 西得克萨斯中质原油收盘价是多少？",
+      "style": "全称",
+      "subject": "WTI收盘",
+      "date": "2026-11-24",
+      "answer": "新闻发布时间范围：2026-11-24 至 2026-11-24（UTC+8，共 1 个已同步日）。\n69.43美元/桶",
+      "answerable": true,
+      "route": "evidence_answer",
+      "correct": true,
+      "acceptable_ids": [
+        "demo:flash:005"
+      ],
+      "cited": [
+        "demo:flash:005"
+      ],
+      "rank": 2,
+      "seconds": {
+        "retrieve": 0.013518899999326095,
+        "generate": 0.4379591999895638,
+        "verify": 0.11118040001019835,
+        "total": 0.5666789999959292
+      }
+    },
+    {
+      "question": "2026-11-24 美油收盘价是多少？",
+      "style": "简称",
+      "subject": "WTI收盘",
+      "date": "2026-11-24",
+      "answer": "新闻发布时间范围：2026-11-24 至 2026-11-24（UTC+8，共 1 个已同步日）。\n74.22美元/桶",
+      "answerable": true,
+      "route": "evidence_answer",
+      "correct": false,
+      "acceptable_ids": [
+        "demo:flash:005"
+      ],
+      "cited": [
+        "demo:flash:006"
+      ],
+      "rank": 2,
+      "seconds": {
+        "retrieve": 0.011767899995902553,
+        "generate": 0.45093350000388455,
+        "verify": 0.09988889998930972,
+        "total": 0.5664149999938672
+      }
+    },
+    {
+      "question": "2026-11-24 WTI 收盘价是多少美元/桶？",
+      "style": "代码",
+      "subject": "WTI收盘",
+      "date": "2026-11-24",
+      "answer": "新闻发布时间范围：2026-11-24 至 2026-11-24（UTC+8，共 1 个已同步日）。\n2026-11-24 WTI 收盘价是 69.43 美元/桶。",
+      "answerable": true,
+      "route": "evidence_answer",
+      "correct": true,
+      "acceptable_ids": [
+        "demo:flash:005"
+      ],
+      "cited": [
+        "demo:flash:005"
+      ],
+      "rank": 1,
+      "seconds": {
+        "retrieve": 0.01227649999782443,
+        "generate": 1.4177180999977281,
+        "verify": 0.09427609998965636,
+        "total": 1.5287933999934467
+      }
+    },
+    {
+      "question": "2026-11-24 美油当天收市一桶卖多少钱？",
+      "style": "口语",
+      "subject": "WTI收盘",
+      "date": "2026-11-24",
+      "answer": "新闻发布时间范围：2026-11-24 至 2026-11-24（UTC+8，共 1 个已同步日）。\n74.22美元/桶",
+      "answerable": true,
+      "route": "evidence_answer",
+      "correct": false,
+      "acceptable_ids": [
+        "demo:flash:005"
+      ],
+      "cited": [
+        "demo:flash:006"
+      ],
+      "rank": 2,
+      "seconds": {
+        "retrieve": 0.013615899995784275,
+        "generate": 0.48717110000143293,
+        "verify": 0.10717689999728464,
+        "total": 0.6123492000042461
+      }
+    },
+    {
+      "question": "2026-11-25 英国10月Nationwide房价指数年率实际值是多少？",
+      "style": "全称",
+      "subject": "英国房价年率",
+      "date": "2026-11-25",
+      "answer": "新闻发布时间范围：2026-11-25 至 2026-11-25（UTC+8，共 1 个已同步日）。\n英国10月Nationwide房价指数年率：实际值 2.40%，市场预期 2.20%，前值 2.10%。",
+      "answerable": true,
+      "route": "release",
+      "correct": true,
+      "acceptable_ids": [
+        "demo:flash:007"
+      ],
+      "cited": [
+        "demo:flash:007"
+      ],
+      "rank": null,
+      "seconds": {
+        "total": 0.00408400000014808
+      }
+    },
+    {
+      "question": "2026-11-25 英国10月Nationwide房价指数月率实际值是多少？",
+      "style": "全称",
+      "subject": "英国房价月率",
+      "date": "2026-11-25",
+      "answer": "新闻发布时间范围：2026-11-25 至 2026-11-25（UTC+8，共 1 个已同步日）。\n英国10月Nationwide房价指数月率：实际值 0.35%，市场预期 0.30%，前值 0.25%。",
+      "answerable": true,
+      "route": "release",
+      "correct": true,
+      "acceptable_ids": [
+        "demo:flash:008"
+      ],
+      "cited": [
+        "demo:flash:008"
+      ],
+      "rank": null,
+      "seconds": {
+        "total": 0.002719800002523698
+      }
+    },
+    {
+      "question": "2026-11-23 钯金收盘价是多少？",
+      "style": "缺品种",
+      "subject": "缺钯金报价",
+      "date": "2026-11-23",
+      "answer": "无法完整回答。本地材料中没有与钯金对应的证据。",
+      "answerable": false,
+      "route": "refusal",
+      "correct": true,
+      "acceptable_ids": [],
+      "cited": [],
+      "rank": null,
+      "seconds": {
+        "retrieve": 0.012765999999828637,
+        "total": 0.016657200001645833
+      }
+    },
+    {
+      "question": "2026-11-24 WTI 库存增加了多少桶？",
+      "style": "缺指标",
+      "subject": "缺原油库存",
+      "date": "2026-11-24",
+      "answer": "无法完整回答。本地新闻无法为这个问题提供完整且可核对的证据。",
+      "answerable": false,
+      "route": "refusal",
+      "correct": true,
+      "acceptable_ids": [],
+      "cited": [],
+      "rank": null,
+      "seconds": {
+        "retrieve": 0.013939500000560656,
+        "generate": 0.2245721999934176,
+        "total": 0.24233209999511018
+      }
+    },
+    {
+      "question": "2026-11-22 现货黄金收盘价是多少？",
+      "style": "缺日期",
+      "subject": "缺同步日",
+      "date": "2026-11-22",
+      "answer": "无法完整回答。所问日期没有已同步的新闻。最近同步日期为 2026-11-25（UTC+8）。",
+      "answerable": false,
+      "route": "refusal",
+      "correct": true,
+      "acceptable_ids": [],
+      "cited": [],
+      "rank": null,
+      "seconds": {
+        "total": 0.0022240000107558444
+      }
+    }
+  ]
+}
