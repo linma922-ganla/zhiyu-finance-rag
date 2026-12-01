@@ -1,0 +1,1037 @@
+{
+  "mode": "bm25_rrf",
+  "fixture_articles": 13,
+  "platform": "Windows",
+  "processor": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel",
+  "torch": "2.6.0+cu124",
+  "threads": 2,
+  "embedding": "multilingual-minilm",
+  "generation": "qwen-15b",
+  "generation_device": "cuda",
+  "gpu": "NVIDIA GeForce RTX 4070 Laptop GPU",
+  "peak_torch_gpu_mib": 3919.7626953125,
+  "first_open": {
+    "ok": true,
+    "outcome": "evidence_answer",
+    "seconds": 22.9203206999955,
+    "stages": {
+      "retrieve": 6.18944129999727,
+      "generate": 15.433422200003406,
+      "verify": 0.23124569999345113
+    }
+  },
+  "warm": [
+    {
+      "workload": "open",
+      "concurrency": 1,
+      "requests": 20,
+      "passed": 20,
+      "successful_qps": 0.37,
+      "cpu_seconds_per_request": 2.6086,
+      "seconds": {
+        "p50": 3.0405,
+        "p95": 3.2009
+      },
+      "stages_seconds": {
+        "retrieve": {
+          "p50": 0.0533,
+          "p95": 0.0612
+        },
+        "generate": {
+          "p50": 2.5156,
+          "p95": 2.6491
+        },
+        "verify": {
+          "p50": 0.4553,
+          "p95": 0.4851
+        }
+      },
+      "runs": [
+        {
+          "ok": true,
+          "outcome": "evidence_answer",
+          "seconds": 1.4257206999900518,
+          "stages": {
+            "retrieve": 0.016226200008532032,
+            "generate": 1.1810886000021128,
+            "verify": 0.22367289999965578
+          }
+        },
+        {
+          "ok": true,
+          "outcome": "evidence_answer",
+          "seconds": 1.3488481000094907,
+          "stages": {
+            "retrieve": 0.01653700000315439,
+            "generate": 1.1078635000012582,
+            "verify": 0.2201199999981327
+          }
+        },
+        {
+          "ok": true,
+          "outcome": "evidence_answer",
+          "seconds": 1.3422487000061665,
+          "stages": {
+            "retrieve": 0.01392199999827426,
+            "generate": 1.1059922999993432,
+            "verify": 0.21838990000833292
+          }
+        },
+        {
+          "ok": true,
+          "outcome": "evidence_answer",
+          "seconds": 1.3800288999918848,
+          "stages": {
+            "retrieve": 0.01270759999169968,
+            "generate": 1.1375145000056364,
+            "verify": 0.22580549999838695
+          }
+        },
+        {
+          "ok": true,
+          "outcome": "evidence_answer",
+          "seconds": 2.4076646999892546,
+          "stages": {
+            "retrieve": 0.013795100006973371,
+            "generate": 1.934355899997172,
+            "verify": 0.4553029999951832
+          }
+        },
+        {
+          "ok": true,
+          "outcome": "evidence_answer",
+          "seconds": 2.7920879000012064,
+          "stages": {
+            "retrieve": 0.05224400000588503,
+            "generate": 2.297449300007429,
+            "verify": 0.4238050999992993
+          }
+        },
+        {
+          "ok": true,
+          "outcome": "evidence_answer",
+          "seconds": 3.040482999989763,
+          "stages": {
+            "retrieve": 0.052878700007568114,
+            "generate": 2.5355906000040704,
+            "verify": 0.43453600000066217
+          }
+        },
+        {
+          "ok": true,
+          "outcome": "evidence_answer",
+          "seconds": 3.1653460999950767,
+          "stages": {
+            "retrieve": 0.056005999998888,
+            "generate": 2.6163207000063267,
+            "verify": 0.4765159000089625
+          }
+        },
+        {
+          "ok": true,
+          "outcome": "evidence_answer",
+          "seconds": 2.813593500002753,
+          "stages": {
+            "retrieve": 0.05570820000139065,
+            "generate": 2.284979799995199,
+            "verify": 0.454147099997499
+          }
+        },
+        {
+          "ok": true,
+          "outcome": "evidence_answer",
+          "seconds": 2.9938189999957103,
+          "stages": {
+            "retrieve": 0.05326859999331646,
+            "generate": 2.450997100007953,
+            "verify": 0.4732493999908911
+          }
+        },
+        {
+          "ok": true,
+          "outcome": "evidence_answer",
+          "seconds": 3.060751799988793,
+          "stages": {
+            "retrieve": 0.061170300003141165,
+            "generate": 2.515611100010574,
+            "verify": 0.46507910000218544
+          }
+        },
+        {
+          "ok": true,
+          "outcome": "evidence_answer",
+          "seconds": 3.2241926999995485,
+          "stages": {
+            "retrieve": 0.06427679999615066,
+            "generate": 2.6491199000010965,
+            "verify": 0.4929420999978902
+          }
+        },
+        {
+          "ok": true,
+          "outcome": "evidence_answer",
+          "seconds": 3.1605500000005122,
+          "stages": {
+            "retrieve": 0.049719599992386065,
+            "generate": 2.6118010000063805,
+            "verify": 0.4833061999961501
+          }
+        },
+        {
+          "ok": true,
+          "outcome": "evidence_answer",
+          "seconds": 3.1247164999949746,
+          "stages": {
+            "retrieve": 0.05568380000477191,
+            "generate": 2.6051347000029637,
+            "verify": 0.4469212999974843
+          }
+        },
+        {
+          "ok": true,
+          "outcome": "evidence_answer",
+          "seconds": 3.036749699997017,
+          "stages": {
+            "retrieve": 0.05332589999306947,
+            "generate": 2.490040799995768,
+            "verify": 0.4771342000021832
+          }
+        },
+        {
+          "ok": true,
+          "outcome": "evidence_answer",
+          "seconds": 3.0789371999999275,
+          "stages": {
+            "retrieve": 0.05593600000429433,
+            "generate": 2.549195800005691,
+            "verify": 0.45659959998738486
+          }
+        },
+        {
+          "ok": true,
+          "outcome": "evidence_answer",
+          "seconds": 3.1744925000093644,
+          "stages": {
+            "retrieve": 0.054151899996213615,
+            "generate": 2.631367900001351,
+            "verify": 0.47198250000656117
+          }
+        },
+        {
+          "ok": true,
+          "outcome": "evidence_answer",
+          "seconds": 3.182212299987441,
+          "stages": {
+            "retrieve": 0.06004229999962263,
+            "generate": 2.6657884000014747,
+            "verify": 0.43821130000287667
+          }
+        },
+        {
+          "ok": true,
+          "outcome": "evidence_answer",
+          "seconds": 3.2009029999899212,
+          "stages": {
+            "retrieve": 0.05728150000504684,
+            "generate": 2.6393416999926558,
+            "verify": 0.48510849999729544
+          }
+        },
+        {
+          "ok": true,
+          "outcome": "evidence_answer",
+          "seconds": 3.1528423999989172,
+          "stages": {
+            "retrieve": 0.05571149999741465,
+            "generate": 2.615460399989388,
+            "verify": 0.46488899999530986
+          }
+        }
+      ]
+    },
+    {
+      "workload": "rule",
+      "concurrency": 1,
+      "requests": 20,
+      "passed": 20,
+      "successful_qps": 78.558,
+      "cpu_seconds_per_request": 0.0141,
+      "seconds": {
+        "p50": 0.0123,
+        "p95": 0.0137
+      },
+      "stages_seconds": {
+        "retrieve": null,
+        "generate": null,
+        "verify": null
+      },
+      "runs": [
+        {
+          "ok": true,
+          "outcome": "release",
+          "seconds": 0.015199899993604049,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "release",
+          "seconds": 0.013656900002388284,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "release",
+          "seconds": 0.012762099999235943,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "release",
+          "seconds": 0.012069400007021613,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "release",
+          "seconds": 0.011647100007394329,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "release",
+          "seconds": 0.01288399999612011,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "release",
+          "seconds": 0.010790200001792982,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "release",
+          "seconds": 0.011461999994935468,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "release",
+          "seconds": 0.011239700004807673,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "release",
+          "seconds": 0.013570500013884157,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "release",
+          "seconds": 0.012330600002314895,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "release",
+          "seconds": 0.012110299998312257,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "release",
+          "seconds": 0.011366999999154359,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "release",
+          "seconds": 0.0129766999889398,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "release",
+          "seconds": 0.012159899997641332,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "release",
+          "seconds": 0.011926100007258356,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "release",
+          "seconds": 0.012887999997474253,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "release",
+          "seconds": 0.012364700000034645,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "release",
+          "seconds": 0.013218000007327646,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "release",
+          "seconds": 0.013549399998737499,
+          "stages": {}
+        }
+      ]
+    },
+    {
+      "workload": "refusal",
+      "concurrency": 1,
+      "requests": 20,
+      "passed": 20,
+      "successful_qps": 113.049,
+      "cpu_seconds_per_request": 0.0086,
+      "seconds": {
+        "p50": 0.0087,
+        "p95": 0.0097
+      },
+      "stages_seconds": {
+        "retrieve": null,
+        "generate": null,
+        "verify": null
+      },
+      "runs": [
+        {
+          "ok": true,
+          "outcome": "refusal",
+          "seconds": 0.010829099992406555,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "refusal",
+          "seconds": 0.007617099996423349,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "refusal",
+          "seconds": 0.008912599994800985,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "refusal",
+          "seconds": 0.0078324999922188,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "refusal",
+          "seconds": 0.008639399995445274,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "refusal",
+          "seconds": 0.009546999994199723,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "refusal",
+          "seconds": 0.009705300006316975,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "refusal",
+          "seconds": 0.008972299998276867,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "refusal",
+          "seconds": 0.00891340000089258,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "refusal",
+          "seconds": 0.008844599986332469,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "refusal",
+          "seconds": 0.009247100009815767,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "refusal",
+          "seconds": 0.008172600006219,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "refusal",
+          "seconds": 0.008795100002316758,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "refusal",
+          "seconds": 0.009027199994307011,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "refusal",
+          "seconds": 0.008682100000442006,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "refusal",
+          "seconds": 0.007719500004895963,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "refusal",
+          "seconds": 0.007803000000421889,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "refusal",
+          "seconds": 0.007918299990706146,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "refusal",
+          "seconds": 0.008187900006305426,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "refusal",
+          "seconds": 0.008043499998166226,
+          "stages": {}
+        }
+      ]
+    },
+    {
+      "workload": "open",
+      "concurrency": 2,
+      "requests": 20,
+      "passed": 20,
+      "successful_qps": 0.511,
+      "cpu_seconds_per_request": 3.1414,
+      "seconds": {
+        "p50": 4.0856,
+        "p95": 4.5809
+      },
+      "stages_seconds": {
+        "retrieve": {
+          "p50": 0.0801,
+          "p95": 0.0995
+        },
+        "generate": {
+          "p50": 3.3397,
+          "p95": 3.9293
+        },
+        "verify": {
+          "p50": 0.6213,
+          "p95": 0.7148
+        }
+      },
+      "runs": [
+        {
+          "ok": true,
+          "outcome": "evidence_answer",
+          "seconds": 4.383615400001872,
+          "stages": {
+            "retrieve": 0.11342510000395123,
+            "generate": 3.6164547000080347,
+            "verify": 0.6362614999961806
+          }
+        },
+        {
+          "ok": true,
+          "outcome": "evidence_answer",
+          "seconds": 4.381140799989225,
+          "stages": {
+            "retrieve": 0.09692500000528526,
+            "generate": 3.6041724999959115,
+            "verify": 0.6212897999939742
+          }
+        },
+        {
+          "ok": true,
+          "outcome": "evidence_answer",
+          "seconds": 4.486224100008258,
+          "stages": {
+            "retrieve": 0.09950539999408647,
+            "generate": 3.655192899997928,
+            "verify": 0.7147868999891216
+          }
+        },
+        {
+          "ok": true,
+          "outcome": "evidence_answer",
+          "seconds": 4.485545999996248,
+          "stages": {
+            "retrieve": 0.08830689999740571,
+            "generate": 3.651298799988581,
+            "verify": 0.713443599990569
+          }
+        },
+        {
+          "ok": true,
+          "outcome": "evidence_answer",
+          "seconds": 4.093750999993063,
+          "stages": {
+            "retrieve": 0.08726719999685884,
+            "generate": 3.334799699994619,
+            "verify": 0.627299400002812
+          }
+        },
+        {
+          "ok": true,
+          "outcome": "evidence_answer",
+          "seconds": 4.09459579999384,
+          "stages": {
+            "retrieve": 0.09297339999466203,
+            "generate": 3.339721299998928,
+            "verify": 0.6442920999979833
+          }
+        },
+        {
+          "ok": true,
+          "outcome": "evidence_answer",
+          "seconds": 4.032487699994817,
+          "stages": {
+            "retrieve": 0.07960009999806061,
+            "generate": 3.3472755999973742,
+            "verify": 0.5880577999923844
+          }
+        },
+        {
+          "ok": true,
+          "outcome": "evidence_answer",
+          "seconds": 4.085593900003005,
+          "stages": {
+            "retrieve": 0.07413149999047164,
+            "generate": 3.3870605999982217,
+            "verify": 0.584201400008169
+          }
+        },
+        {
+          "ok": true,
+          "outcome": "evidence_answer",
+          "seconds": 3.6894063000072492,
+          "stages": {
+            "retrieve": 0.08374880001065321,
+            "generate": 3.219165399990743,
+            "verify": 0.36654460000863764
+          }
+        },
+        {
+          "ok": true,
+          "outcome": "evidence_answer",
+          "seconds": 3.7389393000048585,
+          "stages": {
+            "retrieve": 0.08281829999759793,
+            "generate": 3.2597685000073398,
+            "verify": 0.3785208000044804
+          }
+        },
+        {
+          "ok": true,
+          "outcome": "evidence_answer",
+          "seconds": 2.7318868000002112,
+          "stages": {
+            "retrieve": 0.036958800003048964,
+            "generate": 2.2512185999948997,
+            "verify": 0.43795830001181457
+          }
+        },
+        {
+          "ok": true,
+          "outcome": "evidence_answer",
+          "seconds": 2.752387699991232,
+          "stages": {
+            "retrieve": 0.06710559999919496,
+            "generate": 2.3594812999945134,
+            "verify": 0.3213145000045188
+          }
+        },
+        {
+          "ok": true,
+          "outcome": "evidence_answer",
+          "seconds": 2.751040400005877,
+          "stages": {
+            "retrieve": 0.03198429998883512,
+            "generate": 2.2533574999979464,
+            "verify": 0.4609022999939043
+          }
+        },
+        {
+          "ok": true,
+          "outcome": "evidence_answer",
+          "seconds": 2.885280300004524,
+          "stages": {
+            "retrieve": 0.06442920000699814,
+            "generate": 2.3268444999994244,
+            "verify": 0.4885504999983823
+          }
+        },
+        {
+          "ok": true,
+          "outcome": "evidence_answer",
+          "seconds": 3.381932499993127,
+          "stages": {
+            "retrieve": 0.03382330000749789,
+            "generate": 2.6835031999944476,
+            "verify": 0.6577019999967888
+          }
+        },
+        {
+          "ok": true,
+          "outcome": "evidence_answer",
+          "seconds": 3.6028602000005776,
+          "stages": {
+            "retrieve": 0.02987000001303386,
+            "generate": 2.886329899993143,
+            "verify": 0.6799314000090817
+          }
+        },
+        {
+          "ok": true,
+          "outcome": "evidence_answer",
+          "seconds": 4.488169800009928,
+          "stages": {
+            "retrieve": 0.0741481000004569,
+            "generate": 3.733638899997459,
+            "verify": 0.6613561999984086
+          }
+        },
+        {
+          "ok": true,
+          "outcome": "evidence_answer",
+          "seconds": 4.542007299998659,
+          "stages": {
+            "retrieve": 0.08007720000750851,
+            "generate": 3.7198084000119707,
+            "verify": 0.7229509000026155
+          }
+        },
+        {
+          "ok": true,
+          "outcome": "evidence_answer",
+          "seconds": 4.78264130000025,
+          "stages": {
+            "retrieve": 0.08011719999194611,
+            "generate": 4.010915100006969,
+            "verify": 0.6692276999965543
+          }
+        },
+        {
+          "ok": true,
+          "outcome": "evidence_answer",
+          "seconds": 4.580877700005658,
+          "stages": {
+            "retrieve": 0.08740760000364389,
+            "generate": 3.9292656000034185,
+            "verify": 0.5431692999991355
+          }
+        }
+      ]
+    },
+    {
+      "workload": "rule",
+      "concurrency": 2,
+      "requests": 20,
+      "passed": 20,
+      "successful_qps": 71.653,
+      "cpu_seconds_per_request": 0.0211,
+      "seconds": {
+        "p50": 0.0169,
+        "p95": 0.0582
+      },
+      "stages_seconds": {
+        "retrieve": null,
+        "generate": null,
+        "verify": null
+      },
+      "runs": [
+        {
+          "ok": true,
+          "outcome": "release",
+          "seconds": 0.014682199995149858,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "release",
+          "seconds": 0.0378742000029888,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "release",
+          "seconds": 0.028737200002069585,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "release",
+          "seconds": 0.029398999991826713,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "release",
+          "seconds": 0.05822010000701994,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "release",
+          "seconds": 0.012528899998869747,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "release",
+          "seconds": 0.02659009999479167,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "release",
+          "seconds": 0.03007439999782946,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "release",
+          "seconds": 0.044485200007329695,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "release",
+          "seconds": 0.010610900004394352,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "release",
+          "seconds": 0.07255739999527577,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "release",
+          "seconds": 0.016194800002267584,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "release",
+          "seconds": 0.014966499991714954,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "release",
+          "seconds": 0.012982000000192784,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "release",
+          "seconds": 0.011866500004543923,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "release",
+          "seconds": 0.01691459999710787,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "release",
+          "seconds": 0.04173799999989569,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "release",
+          "seconds": 0.012210800006869249,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "release",
+          "seconds": 0.038372099996195175,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "release",
+          "seconds": 0.01470859999244567,
+          "stages": {}
+        }
+      ]
+    },
+    {
+      "workload": "refusal",
+      "concurrency": 2,
+      "requests": 20,
+      "passed": 20,
+      "successful_qps": 101.637,
+      "cpu_seconds_per_request": 0.0125,
+      "seconds": {
+        "p50": 0.0094,
+        "p95": 0.0491
+      },
+      "stages_seconds": {
+        "retrieve": null,
+        "generate": null,
+        "verify": null
+      },
+      "runs": [
+        {
+          "ok": true,
+          "outcome": "refusal",
+          "seconds": 0.010495499998796731,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "refusal",
+          "seconds": 0.034149400002206676,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "refusal",
+          "seconds": 0.008695299999089912,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "refusal",
+          "seconds": 0.04911220000940375,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "refusal",
+          "seconds": 0.009354299996630289,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "refusal",
+          "seconds": 0.008149900007992983,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "refusal",
+          "seconds": 0.007429200006299652,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "refusal",
+          "seconds": 0.02543850000074599,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "refusal",
+          "seconds": 0.01032689999556169,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "refusal",
+          "seconds": 0.0221216999925673,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "refusal",
+          "seconds": 0.008818100002827123,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "refusal",
+          "seconds": 0.021177599992370233,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "refusal",
+          "seconds": 0.008833800005959347,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "refusal",
+          "seconds": 0.02158860000781715,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "refusal",
+          "seconds": 0.008699799989699386,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "refusal",
+          "seconds": 0.03567010001279414,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "refusal",
+          "seconds": 0.008703400002559647,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "refusal",
+          "seconds": 0.05359179999504704,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "refusal",
+          "seconds": 0.00860820000525564,
+          "stages": {}
+        },
+        {
+          "ok": true,
+          "outcome": "refusal",
+          "seconds": 0.009198199986713007,
+          "stages": {}
+        }
+      ]
+    }
+  ]
+}

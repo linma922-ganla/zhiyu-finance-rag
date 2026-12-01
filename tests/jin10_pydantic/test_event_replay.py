@@ -1,7 +1,8 @@
 import unittest
+from decimal import Decimal
 from unittest.mock import patch
 
-from tests.jin10_pydantic.check_event_replay import capture, check_prices
+from tests.jin10_pydantic.check_event_replay import capture, check_prices, endpoint_coverage
 from zhiyu_finance import jin10_market
 from zhiyu_finance.config import ROOT
 from zhiyu_finance.cpi_review import ReviewSnapshot, parse_task
@@ -49,3 +50,14 @@ class ReplayTests(unittest.TestCase):
         result["answer"] = result["answer"].replace("（NQ）证据不足", "（NQ）+0.10%")
         with self.assertRaisesRegex(ValueError, "NQ"):
             check_prices(self.task, self.snapshot, result)
+
+    def test_coverage_excludes_missing_and_conflicting_endpoints(self):
+        gold, dollar = self.snapshot.quotes
+        conflict = gold.klines[0].model_copy(update={"close": Decimal("4181.00")})
+        gold = gold.model_copy(update={"klines": [*gold.klines, conflict]})
+        snapshot = self.snapshot.model_copy(update={"quotes": [gold, dollar]})
+        score = endpoint_coverage(self.task, snapshot)
+        self.assertEqual((score["covered_endpoints"], score["expected_endpoints"]), (3, 6))
+        self.assertEqual((score["covered_instruments"], score["expected_instruments"]), (1, 3))
+        self.assertEqual(score["instruments"]["XAUUSD"], {"start": False, "end": True})
+        self.assertEqual(score["instruments"]["NQ"], {"start": False, "end": False})

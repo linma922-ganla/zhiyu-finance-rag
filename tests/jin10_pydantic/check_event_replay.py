@@ -15,6 +15,26 @@ from zhiyu_finance.cpi_review import INSTRUMENTS, ReviewSnapshot, parse_task
 from zhiyu_finance.finance_rag import FinanceRag
 
 
+def endpoint_prices(task, snapshot):
+    series = {q.code: q.klines for q in snapshot.quotes}
+    start = snapshot.event.published_at - timedelta(minutes=1)
+    end = start + timedelta(minutes=task.minutes)
+    closes = {code: tuple({bar.close for bar in series.get(code, []) if bar.time == stamp}
+                          for stamp in (start, end)) for code in task.instruments}
+    return start, end, closes
+
+
+def endpoint_coverage(task, snapshot):
+    _, _, closes = endpoint_prices(task, snapshot)
+    per_instrument = {code: dict(start=len(values[0]) == 1, end=len(values[1]) == 1)
+                      for code, values in closes.items()}
+    return dict(expected_endpoints=2 * len(closes),
+                covered_endpoints=sum(sum(ends.values()) for ends in per_instrument.values()),
+                expected_instruments=len(closes),
+                covered_instruments=sum(all(ends.values()) for ends in per_instrument.values()),
+                instruments=per_instrument)
+
+
 def check_prices(task, snapshot, result):
     """Compare reported per-symbol endpoints and signed change to the individual bars."""
     if result["route"] != "cpi_review":
@@ -25,9 +45,7 @@ def check_prices(task, snapshot, result):
         raise ValueError("快照日期或所属月份与问题不符")
     if f"公布时点 {event.published_at:%Y-%m-%d %H:%M}" not in result["answer"]:
         raise ValueError("复盘回答中的公布时点与日历不符")
-    series = {q.code: q for q in snapshot.quotes}
-    start = snapshot.event.published_at - timedelta(minutes=1)
-    end = start + timedelta(minutes=task.minutes)
+    start, end, closes = endpoint_prices(task, snapshot)
     checked = []
     for code in task.instruments:
         label, unit, _ = INSTRUMENTS[code]
@@ -35,8 +53,7 @@ def check_prices(task, snapshot, result):
         lines = [line for line in result["answer"].splitlines() if line.startswith(prefix)]
         if len(lines) != 1:
             raise ValueError(f"{code} 输出缺失或重复")
-        bars = series[code].klines if code in series else []
-        endpoints = [{bar.close for bar in bars if bar.time == stamp} for stamp in (start, end)]
+        endpoints = closes[code]
         if any(len(prices) != 1 for prices in endpoints):
             if not lines[0].startswith(prefix + "证据不足"):
                 raise ValueError(f"{code} 缺少可核验端点却给出了价格")
@@ -116,6 +133,9 @@ def main():
         result = FinanceRag().answer(args.question)
     codes = check_prices(task, snapshot, result)
     print("合成快照" if snapshot.synthetic else "外部行情快照", f"核对 {len(codes)}/{len(task.instruments)} 个品种", *codes)
+    coverage = endpoint_coverage(task, snapshot)
+    print(f"有效分钟线端点 {coverage['covered_endpoints']}/{coverage['expected_endpoints']}",
+          coverage["instruments"])
     if not codes:
         print("SKIP · 所有品种都缺少可验证价格。")
         return 2

@@ -1,0 +1,170 @@
+{
+  "synthetic": {
+    "requested_dates": 4,
+    "marked_dates": 3,
+    "searchable_dates": 3,
+    "days": [
+      {
+        "day": "2026-11-26",
+        "sync_marked": true,
+        "stored": 2,
+        "searchable": 2
+      },
+      {
+        "day": "2026-11-27",
+        "sync_marked": false,
+        "stored": 0,
+        "searchable": 0
+      },
+      {
+        "day": "2026-11-28",
+        "sync_marked": true,
+        "stored": 3,
+        "searchable": 3
+      },
+      {
+        "day": "2026-11-29",
+        "sync_marked": true,
+        "stored": 8,
+        "searchable": 8
+      }
+    ],
+    "expected_targets": 4,
+    "covered_targets": 3,
+    "targets": [
+      {
+        "day": "2026-11-29",
+        "target": "黄金",
+        "covered": true
+      },
+      {
+        "day": "2026-11-29",
+        "target": "白银",
+        "covered": true
+      },
+      {
+        "day": "2026-11-29",
+        "target": "铂金",
+        "covered": true
+      },
+      {
+        "day": "2026-11-29",
+        "target": "钯金",
+        "covered": false
+      }
+    ]
+  },
+  "local_snapshot": {
+    "requested_dates": 4,
+    "marked_dates": 4,
+    "searchable_dates": 4,
+    "days": [
+      {
+        "day": "2026-11-28",
+        "sync_marked": true,
+        "stored": 115,
+        "searchable": 115
+      },
+      {
+        "day": "2026-11-29",
+        "sync_marked": true,
+        "stored": 198,
+        "searchable": 198
+      },
+      {
+        "day": "2026-11-30",
+        "sync_marked": true,
+        "stored": 438,
+        "searchable": 438
+      },
+      {
+        "day": "2026-12-01",
+        "sync_marked": true,
+        "stored": 541,
+        "searchable": 541
+      }
+    ],
+    "expected_targets": 5,
+    "covered_targets": 5,
+    "targets": [
+      {
+        "day": "2026-11-30",
+        "target": "澳洲股指收盘",
+        "covered": true
+      },
+      {
+        "day": "2026-12-01",
+        "target": "澳洲股指收盘",
+        "covered": true
+      },
+      {
+        "day": "2026-11-30",
+        "target": "日本新屋开工年率",
+        "covered": true
+      },
+      {
+        "day": "2026-12-01",
+        "target": "韩国进口年率",
+        "covered": true
+      },
+      {
+        "day": "2026-12-01",
+        "target": "韩国出口年率",
+        "covered": true
+      }
+    ]
+  },
+  "live_sample": {
+    "status": "measured",
+    "sync": {
+      "from": "2026-12-02",
+      "to": "2026-12-02",
+      "covered_from": "2026-12-02",
+      "days_marked": 1,
+      "articles": 73,
+      "feeds": {
+        "flash": {
+          "items": 73,
+          "pages": 4,
+          "stop": "reached_earlier_date"
+        },
+        "news": {
+          "items": 0,
+          "pages": 1,
+          "stop": "reached_earlier_date"
+        }
+      },
+      "flash_text_files": 1,
+      "up_to_date": false
+    },
+    "observed_at": "2026-12-02T01:49:33+08:00",
+    "sync_seconds": 30.1864,
+    "index_and_read_seconds": 1.9924,
+    "published_to_searchable": {
+      "sampled": 73,
+      "valid": 73,
+      "future_timestamps": 0,
+      "seconds": {
+        "p50": 4153.622,
+        "p95": 5942.622
+      }
+    },
+    "feeds": {
+      "flash": {
+        "sampled": 73,
+        "valid": 73,
+        "future_timestamps": 0,
+        "seconds": {
+          "p50": 4153.622,
+          "p95": 5942.622
+        }
+      },
+      "news": {
+        "sampled": 0,
+        "valid": 0,
+        "future_timestamps": 0,
+        "seconds": null
+      }
+    }
+  }
+}
