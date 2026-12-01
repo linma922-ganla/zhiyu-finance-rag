@@ -4,7 +4,12 @@
 
 问一句「贵金属最近行情怎么样」→ 确认新闻覆盖日期 → 分别查黄金、白银、铂金和钯金 → 汇总查到的事实，标出缺少证据的品种。
 
-`Python 3.12` · `SQLite` · `MiniLM` · `Qwen2.5` · `Tkinter` · `Apache-2.0`
+[![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](#快速开始)
+[![SQLite 本地存储](https://img.shields.io/badge/SQLite-local-003B57?logo=sqlite&logoColor=white)](#架构)
+[![MiniLM 嵌入模型](https://img.shields.io/badge/MiniLM-embedding-176B87)](#模型准备)
+[![Qwen2.5 0.5B](https://img.shields.io/badge/Qwen2.5-0.5B-6153CC)](#模型准备)
+[![Tkinter 桌面界面](https://img.shields.io/badge/GUI-Tkinter-385D8A)](#建库并提问)
+[![Apache-2.0 许可证](https://img.shields.io/badge/License-Apache--2.0-2E7D32)](../LICENSES/Apache-2.0.txt)
 
 [演示](#演示) · [架构](#架构) · [关键设计](#关键设计) · [验证结果](#验证结果) · [快速开始](#快速开始) · [接入金十](#接入金十) · [项目结构](#项目结构)
 
