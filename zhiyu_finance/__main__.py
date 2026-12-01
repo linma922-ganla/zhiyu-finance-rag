@@ -54,7 +54,11 @@ def run_cli(question: str | None, *, force: bool, index_only: bool,
             source: Path, index: Path, demo: bool) -> None:
     from .finance_rag import FinanceRag, format_answer
 
-    rag = FinanceRag(source=source, index=index)
+    rag = FinanceRag(source=source, index=index, demo=demo)
+    if question and not index_only and not force:
+        if review := rag.review(question):
+            print(format_answer(review))
+            return
     stats = rag.refresh(force=force)
     print(f"新闻库：{stats['articles']} 条原始记录，{stats['chunks']} 个索引分块，"
           f"最新同步日 {stats['dates'][-1]}（UTC+8）。")

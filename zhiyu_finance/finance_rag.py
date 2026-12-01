@@ -153,12 +153,13 @@ def release_difference(actual: str, reference: str, label: str) -> str | None:
 
 
 class FinanceRag:
-    def __init__(self, source: Path = SOURCE_DB, index: Path | None = None, *,
+    def __init__(self, source: Path = SOURCE_DB, index: Path | None = None, *, demo: bool = False,
                  retrieval_mode: str = RETRIEVAL_MODE):
         if retrieval_mode not in ("legacy", "bm25_rrf"):
             raise ValueError("ZHIYU_RETRIEVAL_MODE 仅支持 legacy 或 bm25_rrf。")
         self.retrieval_mode = retrieval_mode
         self.source = source
+        self.demo = demo
         self.index = index if index is not None else INDEX_DB
         self.days: list[str] = []
         self.partial_days: dict[str, str] = {}
@@ -558,7 +559,14 @@ class FinanceRag:
         # 问题点明了具体品种却一条都没命中时，宁可拒答；退回粗召回会把别的品种当成证据。
         return sources
 
+    def review(self, question: str) -> dict | None:
+        from .cpi_review import answer_cpi_review
+
+        return answer_cpi_review(question, self.source, demo=self.demo)
+
     def answer(self, question: str) -> dict:
+        if review := self.review(question):
+            return review
         self.refresh()
         try:
             query, scope, gap = date_scope(question, self.days, datetime.now(MARKET_TZ).date())

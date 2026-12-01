@@ -39,6 +39,10 @@ class SyncError(Exception):
     pass
 
 
+class Jin10ReadTimeout(SyncError):
+    pass
+
+
 class Jin10:
     def __init__(self, token: str, client: httpx.Client):
         self.client = client
@@ -72,7 +76,7 @@ class Jin10:
                     raise SyncError(f"{description} 连接失败（{type(exc).__name__}，已重试）。") from None
                 sleep(attempt + 1)
             except httpx.ReadTimeout:
-                raise SyncError(f"{description} 等待金十响应超时。") from None
+                raise Jin10ReadTimeout(f"{description} 等待金十响应超时。") from None
 
     def send(self, method: str, params: dict, *, notification: bool = False) -> dict:
         self.request_id += 1
@@ -139,6 +143,13 @@ class Jin10:
             args["cursor"] = cursor
         if set(schema.get("required", [])) - args.keys():
             raise SyncError(f"{name} 的必填参数与当前接入方式不一致。")
+        data = self.tool_data(name, args)
+        if (not isinstance(data, dict) or not isinstance(data.get("items"), list)
+                or not isinstance(data.get("has_more"), bool)):
+            raise SyncError(f"{name} 返回的数据或分页字段不符合文档。")
+        return data
+
+    def tool_data(self, name: str, args: dict):
         result = self.request("tools/call", {"name": name, "arguments": args})
         if result.get("isError"):
             raise SyncError(f"{name} 调用失败，请核对权限和调用额度。")
@@ -147,11 +158,9 @@ class Jin10:
             raise SyncError(f"{name} 缺少用于机器读取的 structuredContent。")
         if not isinstance(body, dict) or str(body.get("status")) != "200":
             raise SyncError(f"{name} 未返回成功的数据响应。")
-        data = body["data"]
-        if (not isinstance(data, dict) or not isinstance(data.get("items"), list)
-                or not isinstance(data.get("has_more"), bool)):
-            raise SyncError(f"{name} 返回的数据或分页字段不符合文档。")
-        return data
+        if "data" not in body:
+            raise SyncError(f"{name} 的成功响应缺少 data。")
+        return body["data"]
 
 
 def clean_text(value: str | None) -> str:

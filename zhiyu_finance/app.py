@@ -938,7 +938,7 @@ class ChatApp:
                 options["source"] = self.source
             if self.index:
                 options["index"] = self.index
-            self._rag = FinanceRag(**options)
+            self._rag = FinanceRag(demo=self.demo, **options)
             stats = self._rag.refresh(force=self.force_reindex)
             self._log(f"[{_now()}] 预热完成：{stats['articles']} 条原始记录，"
                       f"{stats['chunks']} 个索引分块，最新同步日 {stats['dates'][-1]}")
