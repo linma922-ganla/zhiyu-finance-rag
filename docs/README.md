@@ -10,17 +10,19 @@
 
 ## 快速开始
 
+以下命令在仓库根目录执行。
+
 需要 Python 3.12。先装依赖，再下载模型（见下一节），然后：
 
 ```bash
-pip install -r requirements.txt        # 建议先建虚拟环境，避免污染系统 Python
+pip install -r config/requirements.txt        # 建议先建虚拟环境，避免污染系统 Python
 python demo/build_demo_db.py           # 生成合成演示库，日期以今天为锚点
-python main.py --demo --index-only     # 建索引（约 20 个分块）
-python main.py --demo --cli "昨日沪指收盘报多少点"   # 单次提问
-python main.py --demo                  # 打开桌面界面
+python -m zhiyu_finance --demo --index-only     # 建索引（约 20 个分块）
+python -m zhiyu_finance --demo --cli "昨日沪指收盘报多少点"   # 单次提问
+python -m zhiyu_finance --demo                  # 打开桌面界面
 ```
 
-不加 `--cli` 直接运行 `python main.py` 打开的是同一套界面的正式库模式。
+不加 `--cli` 直接运行 `python -m zhiyu_finance` 打开的是同一套界面的正式库模式。
 
 演示库只有 13 条手写快讯，覆盖 3 个同步日，并且**故意缺一天**——这不是数据没取全，而是为了让"覆盖缺口"这件事在演示里看得见。
 
@@ -69,17 +71,17 @@ ls models/multilingual-minilm
 pip install torch --index-url https://download.pytorch.org/whl/cpu
 ```
 
-`requirements.txt` 已经把 torch 下限定在 2.7：transformers 5.19 在 import 阶段就访问 `torch.accelerator`，而 torch 2.5/2.6 在没有加速器时会抛异常而不是返回 `None`，症状是 `Could not import module 'PreTrainedModel'`。遇到这句提示先查 torch 版本，不是模型文件的问题。
+[`config/requirements.txt`](../config/requirements.txt) 已经把 torch 下限定在 2.7：transformers 5.19 在 import 阶段就访问 `torch.accelerator`，而 torch 2.5/2.6 在没有加速器时会抛异常而不是返回 `None`，症状是 `Could not import module 'PreTrainedModel'`。遇到这句提示先查 torch 版本，不是模型文件的问题。
 
 只要跑确定性路由（简报、编号、发布值、拒答），可以不装生成模型；一旦触发开放式问答，程序会提示缺的是哪个目录。
 
 ## 接入自己的授权数据
 
-演示语料不能问答真实行情。要接真实数据，需要自己有金十 MCP 授权，Token 在 <https://mcp.jin10.com/app> 申请。完整步骤见 **[docs/jin10-setup.md](docs/jin10-setup.md)**。
+演示语料不能问答真实行情。要接真实数据，需要自己有金十 MCP 授权，Token 在 <https://mcp.jin10.com/app> 申请。完整步骤见 **[金十接入说明](jin10-setup.md)**。
 
 ### 界面里三步接入
 
-1. `python main.py` 打开界面。第一次运行、还没凭证时会自动弹出「接入金十数据」。
+1. `python -m zhiyu_finance` 打开界面。第一次运行、还没凭证时会自动弹出「接入金十数据」。
 2. 点说明里的链接去申请，把 `sk-...` 粘进输入框，点「测试并保存」。程序先握手、各取一页验证，**通过了才落盘**（Windows DPAPI 加密到 `%LOCALAPPDATA%\ZhiyuRag\Jin10\token.bin`，只有当前 Windows 账户能解）。
 3. 授权成功后**自动同步最近 7 天并重建索引**，结果作为一条消息写在聊天区。
 
@@ -110,21 +112,21 @@ pip install torch --index-url https://download.pytorch.org/whl/cpu
 ### 命令行
 
 ```bash
-python main.py --ingest probe                  # 检查账号能读哪些接口
-python main.py --ingest sync                   # 从上次同步日之后补到昨天
-python main.py --ingest sync --days 1          # 重取今天
-python main.py --ingest sync --days 7          # 重取最近 7 天（含今天）
-python main.py --ingest sync --date 2026-11-29 # 只重取某一天
-python main.py --ingest sync --direct          # 忽略系统代理直连
-python main.py --ingest export --date 2026-11-29
+python -m zhiyu_finance --ingest probe                  # 检查账号能读哪些接口
+python -m zhiyu_finance --ingest sync                   # 从上次同步日之后补到昨天
+python -m zhiyu_finance --ingest sync --days 1          # 重取今天
+python -m zhiyu_finance --ingest sync --days 7          # 重取最近 7 天（含今天）
+python -m zhiyu_finance --ingest sync --date 2026-11-29 # 只重取某一天
+python -m zhiyu_finance --ingest sync --direct          # 忽略系统代理直连
+python -m zhiyu_finance --ingest export --date 2026-11-29
 ```
 
 ```powershell
 # Windows：交互式保存 Token，并（可选）注册每天 07:10 的计划任务
-powershell -ExecutionPolicy Bypass -File setup_jin10.ps1
+powershell -ExecutionPolicy Bypass -File scripts/setup_jin10.ps1
 ```
 
-Token 读取顺序统一在 [`zhiyu_finance/credentials.py`](zhiyu_finance/credentials.py)：环境变量 `JIN10_MCP_TOKEN` → DPAPI 文件 → `setup_jin10.ps1` 留下的 CLIXML（读到后自动转存为 DPAPI 文件，之后不再调用 PowerShell）。
+Token 读取顺序统一在 [`zhiyu_finance/credentials.py`](../zhiyu_finance/credentials.py)：环境变量 `JIN10_MCP_TOKEN` → DPAPI 文件 → `scripts/setup_jin10.ps1` 留下的 CLIXML（读到后自动转存为 DPAPI 文件，之后不再调用 PowerShell）。
 
 同步写入 `data/jin10.sqlite3`（`articles` 与 `sync_days` 两张表），索引另存 `data/jin10_rag_events.sqlite3`。这两个文件以及按日导出的 TXT 都属于授权内容，`.gitignore` 已排除，不要提交。
 
@@ -132,13 +134,18 @@ Token 读取顺序统一在 [`zhiyu_finance/credentials.py`](zhiyu_finance/crede
 
 | 路径 | 内容 |
 |---|---|
-| [`zhiyu_finance/`](zhiyu_finance/) | 问答、桌面界面、配置、凭证与金十同步实现 |
-| [`demo/`](demo/) | 合成快讯和演示库构建脚本 |
-| [`data/fincuge_wordfreq/`](data/fincuge_wordfreq/) | 随项目分发的金融词典和来源说明 |
-| [`docs/`](docs/) | 金十数据接入文档 |
-| [`tests/`](tests/) | 单元测试与合成语料端到端测试 |
+| [`zhiyu_finance/`](../zhiyu_finance/) | 问答、桌面界面、配置、凭证与金十同步实现 |
+| [`demo/`](../demo/) | 合成快讯和演示库构建脚本 |
+| [`data/fincuge_wordfreq/`](../data/fincuge_wordfreq/) | 随项目分发的金融词典和来源说明 |
+| [`docs/`](./) | 金十数据接入文档 |
+| [`tests/`](../tests/) | 单元测试与合成语料端到端测试 |
+| [`scripts/`](../scripts/) | Windows 启动和金十定时同步脚本 |
+| [`config/`](../config/) | 安装依赖和环境变量模板 |
+| [`LICENSES/`](../LICENSES/) | Apache-2.0 许可全文和词典署名信息 |
+| [`models/`](../models/) | 本地模型权重目录 |
+| [`logs/`](../logs/) | 本地运行日志目录 |
 
-从仓库根目录运行 `python main.py`。Windows 也可用 `start.bat` 启动，或用 `setup_jin10.ps1` 配置定时同步。
+从仓库根目录运行 `python -m zhiyu_finance`。Windows 也可用 `scripts/start.bat` 启动，或用 `scripts/setup_jin10.ps1` 配置定时同步。旧版视频中的 `python main.py` 对应现在的 `python -m zhiyu_finance`，参数用法相同。
 
 ## 架构
 
@@ -166,14 +173,14 @@ Token 读取顺序统一在 [`zhiyu_finance/credentials.py`](zhiyu_finance/crede
 
 | 文件 | 职责 |
 |---|---|
-| [`config.py`](zhiyu_finance/config.py) | 所有路径、时区、演示库位置的唯一来源 |
-| [`jin10_ingest.py`](zhiyu_finance/jin10_ingest.py) | MCP 接入、分页与游标校验、落库、按日导出 |
-| [`finance_chunks.py`](zhiyu_finance/finance_chunks.py) | 识别内联标题与连续编号，保住同一事件的正文边界 |
-| [`finance_query.py`](zhiyu_finance/finance_query.py) | 词典加载、词形双向映射、集合成员展开 |
-| [`finance_news.py`](zhiyu_finance/finance_news.py) | 确定性简报、集合分项、板块与区域口径 |
-| [`finance_rag.py`](zhiyu_finance/finance_rag.py) | 索引维护、日期范围、问答路由、生成与审核 |
-| [`generator.py`](zhiyu_finance/generator.py) | 本地 Qwen 生成，只吃证据，不联网 |
-| `main.py` / [`app.py`](zhiyu_finance/app.py) | 命令行入口与桌面界面实现 |
+| [`config.py`](../zhiyu_finance/config.py) | 所有路径、时区、演示库位置的唯一来源 |
+| [`jin10_ingest.py`](../zhiyu_finance/jin10_ingest.py) | MCP 接入、分页与游标校验、落库、按日导出 |
+| [`finance_chunks.py`](../zhiyu_finance/finance_chunks.py) | 识别内联标题与连续编号，保住同一事件的正文边界 |
+| [`finance_query.py`](../zhiyu_finance/finance_query.py) | 词典加载、词形双向映射、集合成员展开 |
+| [`finance_news.py`](../zhiyu_finance/finance_news.py) | 确定性简报、集合分项、板块与区域口径 |
+| [`finance_rag.py`](../zhiyu_finance/finance_rag.py) | 索引维护、日期范围、问答路由、生成与审核 |
+| [`generator.py`](../zhiyu_finance/generator.py) | 本地 Qwen 生成，只吃证据，不联网 |
+| [`zhiyu_finance/__main__.py`](../zhiyu_finance/__main__.py) / [`app.py`](../zhiyu_finance/app.py) | 命令行入口与桌面界面实现 |
 
 ## 局部覆盖与拒答
 
@@ -237,11 +244,11 @@ python -m unittest discover -v -k credentials -k jin10_ingest
 
 | 内容 | 许可 |
 |---|---|
-| 源代码与自写文档 | Apache-2.0（见 `LICENSE`） |
+| 源代码与自写文档 | Apache-2.0（见 [`LICENSES/Apache-2.0.txt`](../LICENSES/Apache-2.0.txt)） |
 | 上述词典 JSON | CC BY-SA 4.0 |
 | 演示语料 | Apache-2.0（自编，不含真实新闻） |
 
-词典因为包含维基衍生内容，整份文件以 CC BY-SA 4.0 发布；这不影响代码本身，但如果要把这份词表并入你自己的数据集再分发，合并后的数据集也需以 CC BY-SA 4.0 发布。详见 `NOTICE`。
+词典因为包含维基衍生内容，整份文件以 CC BY-SA 4.0 发布；这不影响代码本身，但如果要把这份词表并入你自己的数据集再分发，合并后的数据集也需以 CC BY-SA 4.0 发布。详见 [`LICENSES/NOTICE`](../LICENSES/NOTICE)。
 
 ## 已知限制
 
@@ -252,7 +259,7 @@ python -m unittest discover -v -k credentials -k jin10_ingest
 
 ## 发布前请确认
 
-- [ ] `LICENSE` 里的版权人改为你的姓名或组织。
+- [ ] [`LICENSES/Apache-2.0.txt`](../LICENSES/Apache-2.0.txt) 里的版权人改为你的姓名或组织。
 - [ ] 如果曾把金十 Token 贴到任何对话或日志里，先轮换再发布。
 - [ ] 确认仓库名与可见性（建议 `zhiyu-finance-rag`）。
-- [ ] 确认 `git status` 里没有 `.env`、`data/*.sqlite3`、`models/`、`logs/`。
+- [ ] 检查暂存区，避免提交 `config/.env`、数据库、模型权重或日志。

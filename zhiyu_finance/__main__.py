@@ -1,13 +1,13 @@
 """Entry point: desktop window, one-shot CLI question, or index preparation.
 
-    python main.py                                   # 桌面界面
-    python main.py --cli                             # 终端交互问答
-    python main.py --cli "昨日沪指收盘报多少点"        # 单次提问
-    python main.py --index-only                      # 只建索引
-    python main.py --demo --cli "..."                # 使用随包合成演示库
-    python main.py --source X.sqlite3 --index Y.sqlite3
-    python main.py --ingest sync [--date 2026-11-29] # 调用金十同步工具
-    python main.py --ingest sync --days 7            # 同步最近 7 天（含今天）
+    python -m zhiyu_finance                                   # 桌面界面
+    python -m zhiyu_finance --cli                             # 终端交互问答
+    python -m zhiyu_finance --cli "昨日沪指收盘报多少点"        # 单次提问
+    python -m zhiyu_finance --index-only                      # 只建索引
+    python -m zhiyu_finance --demo --cli "..."                # 使用随包合成演示库
+    python -m zhiyu_finance --source X.sqlite3 --index Y.sqlite3
+    python -m zhiyu_finance --ingest sync [--date 2026-11-29] # 调用金十同步工具
+    python -m zhiyu_finance --ingest sync --days 7            # 同步最近 7 天（含今天）
 """
 
 from __future__ import annotations
@@ -16,11 +16,11 @@ import argparse
 import sys
 from pathlib import Path
 
-from zhiyu_finance.config import DEMO_DB, DEMO_INDEX_DB, INDEX_DB, SOURCE_DB
+from .config import DEMO_DB, DEMO_INDEX_DB, INDEX_DB, SOURCE_DB
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="知域金融新闻 RAG")
+    parser = argparse.ArgumentParser(prog="python -m zhiyu_finance", description="知域金融新闻 RAG")
     parser.add_argument("--cli", nargs="?", const="", metavar="问题",
                         help="在终端提问；只写 --cli 时进入交互模式")
     parser.add_argument("--index-only", action="store_true", help="只建立索引后退出")
@@ -52,7 +52,7 @@ def resolve_paths(args: argparse.Namespace) -> tuple[Path, Path]:
 
 def run_cli(question: str | None, *, force: bool, index_only: bool,
             source: Path, index: Path, demo: bool) -> None:
-    from zhiyu_finance.finance_rag import FinanceRag, format_answer
+    from .finance_rag import FinanceRag, format_answer
 
     rag = FinanceRag(source=source, index=index)
     stats = rag.refresh(force=force)
@@ -80,7 +80,7 @@ def run_cli(question: str | None, *, force: bool, index_only: bool,
 
 def run_ingest(args: argparse.Namespace) -> int:
     """Hand the request to the sync tool without duplicating its argument parsing."""
-    from zhiyu_finance.jin10_ingest import main as ingest_main
+    from .jin10_ingest import main as ingest_main
 
     argv = [args.ingest]
     if args.date:
@@ -114,7 +114,7 @@ def main(argv: list[str] | None = None) -> int:
                 source=source, index=index, demo=args.demo)
         return 0
 
-    from zhiyu_finance import app
+    from . import app
 
     app.run(force_reindex=args.reindex, source=source, index=index, demo=args.demo)
     return 0

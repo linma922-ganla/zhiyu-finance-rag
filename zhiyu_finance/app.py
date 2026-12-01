@@ -4,14 +4,14 @@
 界面只服务金融链路：后台预热时建立事件级新闻索引，提问时把答案与证据条数
 写进日志，界面上只显示最终文字。
 
-单独运行（等价于 python main.py）：
+单独运行（等价于 python -m zhiyu_finance）：
 
     python -m zhiyu_finance.app
     python -m zhiyu_finance.app --demo
 
 界面遵循四条硬约束：
 
-1. 运行 main.py 时**先出界面**；模型加载、建库、检索、生成全部丢进后台线程，
+1. 启动程序时**先出界面**；模型加载、建库、检索、生成全部丢进后台线程，
    所以窗口是"秒开"的，不会卡在白屏等模型。
 2. 后台的一切输出（print、进度条、警告、traceback）一律重定向到 logs/app.log，
    **界面上一个字都不出现**。
@@ -20,7 +20,7 @@
 4. 提问只显示最终答案。中间的"分块 / 维度 / 相似度"之类全部不可见，
    等待期间只有一个"正在输入…"占位气泡。
 
-界面本身不读环境变量里的库路径，由 main.py 通过参数传入，避免两个入口各解释一遍。
+界面本身不读环境变量里的库路径，由命令行入口通过参数传入，避免两个入口各解释一遍。
 """
 
 from __future__ import annotations
@@ -320,7 +320,7 @@ class ChatApp:
     def _request_sync(self, days: int) -> None:
         if self.demo:
             self._add_message("bot", "当前是演示库模式，只含自编合成语料，不能同步真实数据。"
-                                     "请用 python main.py 启动正式库。", kind="error")
+                                     "请用 python -m zhiyu_finance 启动正式库。", kind="error")
             return
         if self.syncing:
             self._add_message("bot", "上一轮同步还没结束，等它跑完再点。", kind="error")
@@ -1004,7 +1004,7 @@ def _now() -> str:
 
 
 def run(force_reindex: bool = False, source=None, index=None, demo: bool = False) -> None:
-    """启动界面。main.py 走的就是这个入口。"""
+    """启动界面。命令行入口调用此函数。"""
     _enable_hidpi()
     app = ChatApp(start_backend=True, force_reindex=force_reindex,
                   source=source, index=index, demo=demo)

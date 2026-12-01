@@ -1,0 +1,5 @@
+# 授权快讯、数据库及索引
+*.sqlite3
+*.sqlite3-*
+/jin10_flash_text/
+/jin10_month_*/

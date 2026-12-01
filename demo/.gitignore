@@ -1,0 +1,5 @@
+# 生成的合成演示库与 Python 缓存
+*.sqlite3
+*.sqlite3-*
+__pycache__/
+*.py[cod]

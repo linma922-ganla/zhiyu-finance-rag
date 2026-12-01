@@ -4,7 +4,7 @@ Copyright 2026 知域金融 RAG 贡献者
 本文件记录本仓库的第三方内容归属。仓库内不同部分的许可并不相同：
 
   * 全部源代码（*.py、*.ps1）与本项目自行撰写的中文文档
-      Apache License 2.0，见 LICENSE。
+      Apache License 2.0，见同目录的 Apache-2.0.txt。
   * data/fincuge_wordfreq/维基金融词典Top500.json
       知识共享 署名-相同方式共享 4.0 国际（CC BY-SA 4.0），
       许可全文：https://creativecommons.org/licenses/by-sa/4.0/
@@ -84,5 +84,5 @@ relation_evidence[字段].scope 保存了适用口径说明。
 
 五、模型权重
 
-models/ 目录不随仓库分发。用户自行下载的 Qwen2.5 与 multilingual-MiniLM 权重
+models/ 目录中的模型权重不随仓库分发。用户自行下载的 Qwen2.5 与 multilingual-MiniLM 权重
 分别以其模型卡声明的许可发布，请在使用前自行确认。

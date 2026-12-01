@@ -1,6 +1,6 @@
 # 金十数据接口接入引导
 
-这份文档只解决一件事：**把金十的授权快讯接进本项目**。不接也能跑——仓库自带合成演示库，`python main.py --demo` 全程离线。接真实数据需要你自己的金十 MCP Token。
+这份文档只解决一件事：**把金十的授权快讯接进本项目**。不接也能跑——仓库自带合成演示库，`python -m zhiyu_finance --demo` 全程离线。接真实数据需要你自己的金十 MCP Token。
 
 ## 1. 接口长什么样
 
@@ -27,12 +27,12 @@ Token 形如 `sk-...`，等同于账号在该平台的调用凭证。**不要贴
 
 ## 3. 把 Token 交给程序
 
-三种方式优先级从高到低：环境变量 → 界面保存的 DPAPI 文件 → `setup_jin10.ps1` 写的 CLIXML。程序启动时按这个顺序取第一个非空值，读到 CLIXML 会自动转存成 DPAPI 文件，之后不再调用 PowerShell。
+三种方式优先级从高到低：环境变量 → 界面保存的 DPAPI 文件 → `scripts/setup_jin10.ps1` 写的 CLIXML。程序启动时按这个顺序取第一个非空值，读到 CLIXML 会自动转存成 DPAPI 文件，之后不再调用 PowerShell。
 
 ### 3.1 界面里点几下（推荐给日常使用）
 
 ```bash
-python main.py
+python -m zhiyu_finance
 ```
 
 第一次运行、还没凭证时会自动弹出「接入金十数据」；也可以随时从右上角 **同步 ▾ → 金十授权设置…** 打开。填 Token 后点「测试并保存」，程序先握手、各取一页验证，**通过才落盘**，失败会在对话框里说明原因（401／缺接口／连接超时）。
@@ -41,15 +41,15 @@ python main.py
 
 | 菜单项 | 等价命令 |
 |---|---|
-| 更新 1 日数据 | `python main.py --ingest sync --days 1` |
-| 更新近 7 日数据 | `python main.py --ingest sync --days 7` |
+| 更新 1 日数据 | `python -m zhiyu_finance --ingest sync --days 1` |
+| 更新近 7 日数据 | `python -m zhiyu_finance --ingest sync --days 7` |
 
-界面保存的位置是 `%LOCALAPPDATA%\ZhiyuRag\Jin10\token.bin`（Windows DPAPI，仅当前账户可解）。它和下面 `setup_jin10.ps1` 的 `token.clixml` 是两份独立文件，能同时存在，读取时以 `token.bin` 为先。
+界面保存的位置是 `%LOCALAPPDATA%\ZhiyuRag\Jin10\token.bin`（Windows DPAPI，仅当前账户可解）。它和下面 `scripts/setup_jin10.ps1` 的 `token.clixml` 是两份独立文件，能同时存在，读取时以 `token.bin` 为先。
 
-### 3.2 用 `setup_jin10.ps1`（需要每天定时同步时）
+### 3.2 用 `scripts/setup_jin10.ps1`（需要每天定时同步时）
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File setup_jin10.ps1
+powershell -ExecutionPolicy Bypass -File scripts/setup_jin10.ps1
 ```
 
 脚本会依次做四件事：
@@ -62,9 +62,9 @@ powershell -ExecutionPolicy Bypass -File setup_jin10.ps1
 之后日常只用这三个模式：
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File setup_jin10.ps1 -Mode Probe    # 只测连通
-powershell -ExecutionPolicy Bypass -File setup_jin10.ps1 -Mode Run      # 手动同步一次
-powershell -ExecutionPolicy Bypass -File setup_jin10.ps1 -Mode Status   # 看凭证/库/计划任务/上次结果
+powershell -ExecutionPolicy Bypass -File scripts/setup_jin10.ps1 -Mode Probe    # 只测连通
+powershell -ExecutionPolicy Bypass -File scripts/setup_jin10.ps1 -Mode Run      # 手动同步一次
+powershell -ExecutionPolicy Bypass -File scripts/setup_jin10.ps1 -Mode Status   # 看凭证/库/计划任务/上次结果
 ```
 
 常用参数：
@@ -80,13 +80,17 @@ powershell -ExecutionPolicy Bypass -File setup_jin10.ps1 -Mode Status   # 看凭
 
 日志在 `%LOCALAPPDATA%\ZhiyuRag\Jin10\sync.log`，每次运行追加一段带时间戳的输出。
 
+如果旧版已经注册了计划任务，在 Windows「任务计划程序」中打开 `ZhiyuRag-Jin10-Daily`，编辑「操作」，把 `-File` 指向现在的 `scripts/setup_jin10.ps1` 的绝对路径，保留其余参数。也可以重新运行上面的配置命令注册任务。
+
 ### 3.3 手动：环境变量
 
-不想用计划任务，就在项目根目录建 `.env`（已被 `.gitignore` 排除）：
+不想用计划任务，就把 [`config/.env.example`](../config/.env.example) 复制到同目录并命名为 `config/.env`：
 
 ```
 JIN10_MCP_TOKEN=sk-你的token
 ```
+
+旧版已在根目录保存 `.env` 的用户，更新后请把它移到 `config/.env`。新路径由 Git 忽略。
 
 或者只对当前终端生效：
 
@@ -94,12 +98,12 @@ JIN10_MCP_TOKEN=sk-你的token
 $env:JIN10_MCP_TOKEN = "sk-你的token"
 ```
 
-`.env` 由 [`config.py`](../zhiyu_finance/config.py) 里的 `load_dotenv()` 读取。Token 只走环境变量或加密文件，不接受命令行参数——这样它不会出现在进程列表、shell 历史和 Git 提交里。
+`config/.env` 由 [`config.py`](../zhiyu_finance/config.py) 里的 `load_dotenv()` 读取。Token 只走环境变量或加密文件，不接受命令行参数——这样它不会出现在进程列表、shell 历史和 Git 提交里。
 
 ## 4. 先 probe，再 sync
 
 ```bash
-python main.py --ingest probe
+python -m zhiyu_finance --ingest probe
 ```
 
 `probe` 做的事比“ping 一下”多：
@@ -118,10 +122,10 @@ list_news 可读，首批 20 条。
 确认无误后再同步：
 
 ```bash
-python main.py --ingest sync                    # 同步到「昨天」（UTC+8），并重取昨天整日
-python main.py --ingest sync --date 2026-11-29  # 只同步某一天
-python main.py --ingest sync --date 2026-11-30  # 同步当天，写入的是当日快照
-python main.py --ingest export --date 2026-11-29 # 把某天导出成 JSON 行，便于核对
+python -m zhiyu_finance --ingest sync                    # 同步到「昨天」（UTC+8），并重取昨天整日
+python -m zhiyu_finance --ingest sync --date 2026-11-29  # 只同步某一天
+python -m zhiyu_finance --ingest sync --date 2026-11-30  # 同步当天，写入的是当日快照
+python -m zhiyu_finance --ingest export --date 2026-11-29 # 把某天导出成 JSON 行，便于核对
 ```
 
 同步结果会打印起点、终点、两个源各取了多少条、翻了几页、为什么停，以及写了几个文本文件。
@@ -165,7 +169,7 @@ python main.py --ingest export --date 2026-11-29 # 把某天导出成 JSON 行�
 
 - **`list_flash` 顺翻约两天就 `has_more=false`。** 所以首次接入只能拿到最近两天；更早的日期即使 `--date` 指定也大多取不到。`search_flash` 能查到更早的单条，但有结果上限且不能翻页，本项目没有用它做全量回溯。
 - **默认不碰当天。** 例行同步的终点是昨天；当天只有显式 `--date` 才会写入，且是快照，抬头会标「当日快照（同步于 HH:MM）」。所以早上问「今天」通常无数据可答，这是设计选择，不是故障。
-- **计划任务不会自动重建索引。** 同步只写新闻库，索引在下次问答/建库时按指纹增量更新；也可以手动 `python main.py --index-only`。
+- **计划任务不会自动重建索引。** 同步只写新闻库，索引在下次问答/建库时按指纹增量更新；也可以手动 `python -m zhiyu_finance --index-only`。
 - **限流。** 触发 `429` 时本次同步不提交任何数据，退出码非 0，`sync.log` 里有记录。等一会儿再跑，别用循环硬重试。
 
 ## 8. 故障对照
@@ -193,9 +197,9 @@ python main.py --ingest export --date 2026-11-29 # 把某天导出成 JSON 行�
 ## 10. 接入自检清单
 
 - [ ] 平台已激活 Token，且账号能看到 `list_flash`、`list_news`
-- [ ] `python main.py --ingest probe` 两个源都返回「可读」
-- [ ] `python main.py --ingest sync` 输出里有合理的条数与停止原因
-- [ ] `python main.py --index-only` 正常完成，分块数大于 0
+- [ ] `python -m zhiyu_finance --ingest probe` 两个源都返回「可读」
+- [ ] `python -m zhiyu_finance --ingest sync` 输出里有合理的条数与停止原因
+- [ ] `python -m zhiyu_finance --index-only` 正常完成，分块数大于 0
 - [ ] 问一个昨天的问题，答案抬头写明同步日期范围，结尾有原文链接
 - [ ] 问一个没同步过的日期，得到「所问日期没有已同步的新闻」而不是编造
-- [ ] `git status` 里看不到 `.env`、`data/*.sqlite3`、`data/jin10_flash_text/`
+- [ ] `git status` 里看不到 `config/.env`、`data/*.sqlite3`、`data/jin10_flash_text/`

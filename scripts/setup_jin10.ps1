@@ -16,8 +16,8 @@ $taskName = 'ZhiyuRag-Jin10-Daily'
 $state = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'ZhiyuRag\Jin10'
 $credential = Join-Path $state 'token.clixml'
 $log = Join-Path $state 'sync.log'
-$entryPoint = Join-Path $PSScriptRoot 'main.py'
-$db = if ($env:ZHIYU_SOURCE_DB) { $env:ZHIYU_SOURCE_DB } else { Join-Path $PSScriptRoot 'data\jin10.sqlite3' }
+$projectRoot = Split-Path -Parent $PSScriptRoot
+$db = if ($env:ZHIYU_SOURCE_DB) { $env:ZHIYU_SOURCE_DB } else { Join-Path $projectRoot 'data\jin10.sqlite3' }
 
 if ($Mode -eq 'Status') {
     $task = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
@@ -57,8 +57,15 @@ function Invoke-Jin10 {
             [Runtime.InteropServices.Marshal]::PtrToStringBSTR($tokenPtr), 'Process')
         [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
         $ErrorActionPreference = 'Continue'
-        $lines = & $Python -X utf8 $entryPoint --ingest $Action @Extra 2>&1
-        return @{ Code = $LASTEXITCODE; Lines = @($lines | ForEach-Object { $_.ToString() }) }
+        Push-Location -LiteralPath $projectRoot
+        try {
+            $lines = & $Python -X utf8 -m zhiyu_finance --ingest $Action @Extra 2>&1
+            $code = $LASTEXITCODE
+        }
+        finally {
+            Pop-Location
+        }
+        return @{ Code = $code; Lines = @($lines | ForEach-Object { $_.ToString() }) }
     }
     finally {
         [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($tokenPtr)
@@ -95,7 +102,7 @@ if ($Mode -eq 'Setup') {
     }
     $runArgs = '-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File "{0}" -Mode Run -Python "{1}" -MaxPages {2}' -f $PSCommandPath, $Python, $MaxPages
     if ($Direct) { $runArgs += ' -Direct' }
-    $action = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument $runArgs -WorkingDirectory $PSScriptRoot
+    $action = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument $runArgs -WorkingDirectory $projectRoot
     $trigger = New-ScheduledTaskTrigger -Daily -At $At
     $account = [Security.Principal.WindowsIdentity]::GetCurrent().Name
     $principal = New-ScheduledTaskPrincipal -UserId $account -LogonType Interactive -RunLevel Limited

@@ -1,0 +1,4 @@
+# 本地凭证与环境配置
+.env
+.env.*
+!.env.example

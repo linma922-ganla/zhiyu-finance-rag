@@ -2,7 +2,7 @@
 
 Nothing in this package hard-codes a directory: the database, the index, the two
 model folders and the glossary are all resolved here and can be redirected with
-environment variables (or a local ``.env`` file, which is git-ignored).
+environment variables (or a local ``config/.env`` file, which is git-ignored).
 
     ZHIYU_DATA_DIR     directory holding the SQLite files
     ZHIYU_SOURCE_DB    synchronized Jin10 news database
@@ -23,8 +23,8 @@ from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# Load the optional local .env from the project root.
-load_dotenv(dotenv_path=ROOT / ".env")
+# Keep local configuration beside its tracked template.
+load_dotenv(dotenv_path=ROOT / "config" / ".env")
 
 # All news timestamps are normalized to UTC+8, matching the source feed.
 MARKET_TZ = timezone(timedelta(hours=8))

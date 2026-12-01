@@ -177,7 +177,7 @@ class FinanceRag:
             from sentence_transformers import SentenceTransformer
         except ModuleNotFoundError as exc:
             if (exc.name or "").split(".")[0] == "sentence_transformers":
-                raise RuntimeError("缺少依赖，请先执行 pip install -r requirements.txt。") from exc
+                raise RuntimeError("缺少依赖，请先执行 pip install -r config/requirements.txt。") from exc
             # transformers 会把真实原因包成 name 为空的 ModuleNotFoundError。
             raise RuntimeError(
                 "无法加载 sentence-transformers：当前 torch 版本在无 GPU 环境下不兼容 "
