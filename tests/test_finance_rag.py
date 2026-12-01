@@ -4,9 +4,9 @@ import unittest
 from datetime import date
 from pathlib import Path
 
-from config import EMBED_DIR
 from demo.build_demo_db import build
-from finance_rag import FinanceRag, date_scope
+from zhiyu_finance.config import EMBED_DIR
+from zhiyu_finance.finance_rag import FinanceRag, date_scope
 
 DAYS = ["2026-11-26", "2026-11-28", "2026-11-29"]
 TODAY = date(2026, 11, 29)
@@ -101,7 +101,7 @@ class DemoCorpusTests(unittest.TestCase):
         self.assertIn("2026-11-29", result["answer"])
 
     def test_uncovered_member_is_refused_instead_of_quoting_a_sibling(self):
-        result = self.rag.answer("昨日钯金收盘价是多少")
+        result = self.rag.answer("2026-11-29 钯金收盘价是多少")
         self.assertEqual(result["route"], "refusal")
         self.assertIn("钯金", result["answer"])
         self.assertNotIn("4182.60", result["answer"])

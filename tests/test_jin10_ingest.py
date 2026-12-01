@@ -10,7 +10,7 @@ from contextlib import closing
 from datetime import date
 from pathlib import Path
 
-import jin10_ingest as ingest
+from zhiyu_finance import jin10_ingest as ingest
 
 
 def row(day: str, ident: str = "", feed: str = "flash") -> dict:

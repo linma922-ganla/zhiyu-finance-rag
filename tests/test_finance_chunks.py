@@ -1,6 +1,6 @@
 import unittest
 
-from finance_chunks import event_chunks, news_heading, numbered_events
+from zhiyu_finance.finance_chunks import event_chunks, news_heading, numbered_events
 
 
 class StubTokenizer:

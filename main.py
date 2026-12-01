@@ -16,7 +16,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from config import DEMO_DB, DEMO_INDEX_DB, INDEX_DB, SOURCE_DB
+from zhiyu_finance.config import DEMO_DB, DEMO_INDEX_DB, INDEX_DB, SOURCE_DB
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -52,7 +52,7 @@ def resolve_paths(args: argparse.Namespace) -> tuple[Path, Path]:
 
 def run_cli(question: str | None, *, force: bool, index_only: bool,
             source: Path, index: Path, demo: bool) -> None:
-    from finance_rag import FinanceRag, format_answer
+    from zhiyu_finance.finance_rag import FinanceRag, format_answer
 
     rag = FinanceRag(source=source, index=index)
     stats = rag.refresh(force=force)
@@ -80,7 +80,7 @@ def run_cli(question: str | None, *, force: bool, index_only: bool,
 
 def run_ingest(args: argparse.Namespace) -> int:
     """Hand the request to the sync tool without duplicating its argument parsing."""
-    from jin10_ingest import main as ingest_main
+    from zhiyu_finance.jin10_ingest import main as ingest_main
 
     argv = [args.ingest]
     if args.date:
@@ -114,7 +114,7 @@ def main(argv: list[str] | None = None) -> int:
                 source=source, index=index, demo=args.demo)
         return 0
 
-    import app
+    from zhiyu_finance import app
 
     app.run(force_reindex=args.reindex, source=source, index=index, demo=args.demo)
     return 0

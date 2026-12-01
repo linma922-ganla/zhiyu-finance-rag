@@ -7,8 +7,8 @@ from functools import cache
 import re
 from unicodedata import normalize
 
-from finance_chunks import SENTENCE_END, news_heading, numbered_events
-from finance_query import Entity, Lookup, PRODUCT_SUFFIX, RELATION_FIELDS, entities, read_glossary, spelling_pattern, word_key
+from .finance_chunks import SENTENCE_END, news_heading, numbered_events
+from .finance_query import Entity, Lookup, PRODUCT_SUFFIX, RELATION_FIELDS, entities, read_glossary, spelling_pattern, word_key
 
 
 NEWS_TOPIC = re.compile(

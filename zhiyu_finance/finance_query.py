@@ -10,7 +10,7 @@ import logging
 import re
 from unicodedata import normalize
 
-from config import GLOSSARY_PATH
+from .config import GLOSSARY_PATH
 
 
 RELATION_FIELDS = ("representative_indicators", "direct_subcategories", "price_benchmarks")

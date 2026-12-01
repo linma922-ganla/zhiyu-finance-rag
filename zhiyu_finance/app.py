@@ -6,8 +6,8 @@
 
 单独运行（等价于 python main.py）：
 
-    python app.py
-    python app.py --demo
+    python -m zhiyu_finance.app
+    python -m zhiyu_finance.app --demo
 
 界面遵循四条硬约束：
 
@@ -32,13 +32,14 @@ import threading
 import traceback
 import webbrowser
 
+from .config import ROOT
+
 # ======================================================================
 # 0. 先静音，再谈别的
 #    必须在 import 任何重家伙（torch / transformers）之前做完，
 #    否则 transformers 会在 import 阶段就把 tqdm 进度条挂到 stderr 上。
 # ======================================================================
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-LOG_DIR = os.path.join(BASE_DIR, "logs")
+LOG_DIR = ROOT / "logs"
 os.makedirs(LOG_DIR, exist_ok=True)
 LOG_PATH = os.path.join(LOG_DIR, "app.log")
 
@@ -286,7 +287,7 @@ class ChatApp:
         """第一次打开且还没授权时，把接入引导摆到用户面前。"""
         if self.demo:
             return
-        from credentials import status
+        from .credentials import status
 
         if not status()["configured"]:
             self._open_token_dialog(
@@ -296,7 +297,7 @@ class ChatApp:
             )
 
     def _post_sync_menu(self, _event=None) -> None:
-        from config import WINDOW_DAYS
+        from .config import WINDOW_DAYS
 
         menu = tk.Menu(self.root, tearoff=0, font=self.f_sub, bg=Theme.MENU_BG,
                        fg=Theme.TITLE_FG, activebackground=Theme.BTN_BG,
@@ -324,7 +325,7 @@ class ChatApp:
         if self.syncing:
             self._add_message("bot", "上一轮同步还没结束，等它跑完再点。", kind="error")
             return
-        from credentials import status
+        from .credentials import status
 
         if not status()["configured"]:
             self._pending_days = days
@@ -354,12 +355,12 @@ class ChatApp:
 
     def _maybe_auto_sync(self) -> None:
         """启动时若库里落后，先补数据再建索引。失败不阻断界面。"""
-        from config import AUTO_SYNC_DAYS, SOURCE_DB
+        from .config import AUTO_SYNC_DAYS, SOURCE_DB
 
         if AUTO_SYNC_DAYS <= 0:
             return
-        import credentials
-        import jin10_ingest
+        from . import credentials
+        from . import jin10_ingest
 
         if not credentials.has_token():
             return
@@ -381,7 +382,7 @@ class ChatApp:
 
     def _refresh_after_sync(self) -> str:
         """Rebuild the index after new rows land; report failure as text, not an exception."""
-        from finance_rag import FinanceRag
+        from .finance_rag import FinanceRag
 
         options = {}
         if self.source:
@@ -399,7 +400,7 @@ class ChatApp:
 
     @staticmethod
     def _describe_sync_error(exc: BaseException) -> str:
-        from jin10_ingest import SyncError
+        from .jin10_ingest import SyncError
 
         if isinstance(exc, SyncError):
             return str(exc)
@@ -407,12 +408,12 @@ class ChatApp:
 
     @staticmethod
     def _format_sync_report(report: dict, note: str) -> str:
-        from jin10_ingest import format_report
+        from .jin10_ingest import format_report
 
         return format_report(report, note)
 
     def _show_sync_status(self) -> None:
-        from credentials import status
+        from .credentials import status
 
         info = status()
         lines = [f"金十授权：{info['masked']}" if info["configured"] else "金十授权：未配置",
@@ -425,7 +426,7 @@ class ChatApp:
     def _corpus_lines(self) -> list[str]:
         import sqlite3
 
-        from config import SOURCE_DB
+        from .config import SOURCE_DB
 
         target = self.source or SOURCE_DB
         if not target.is_file():
@@ -445,7 +446,7 @@ class ChatApp:
     # 金十授权引导
     # ------------------------------------------------------------------
     def _open_token_dialog(self, first_run: bool = False, reason: str | None = None) -> None:
-        from credentials import looks_valid, save_token, status
+        from .credentials import looks_valid, save_token, status
 
         if self._token_win is not None and self._token_win.winfo_exists():
             self._token_win.deiconify()
@@ -531,7 +532,7 @@ class ChatApp:
 
             def work() -> None:
                 try:
-                    from jin10_ingest import verify_token
+                    from .jin10_ingest import verify_token
                     report = verify_token(token)
                 except BaseException as exc:
                     self._log(f"[{_now()}] 授权验证失败:\n{traceback.format_exc()}")
@@ -572,7 +573,7 @@ class ChatApp:
 
     def _auto_sync_after_auth(self) -> None:
         """授权刚完成：立刻把最近 7 天拉下来，这正是引导的终点。"""
-        from config import AUTO_SYNC_DAYS
+        from .config import AUTO_SYNC_DAYS
 
         days = self._pending_days or AUTO_SYNC_DAYS or 7
         self._pending_days = None
@@ -927,7 +928,7 @@ class ChatApp:
         # ---- 阶段一：补数据 + 预热（加载嵌入模型 + 幂等建索引）----
         try:
             self._log(f"[{_now()}] 预热：检查本地数据并加载模型 ...")
-            from finance_rag import FinanceRag
+            from .finance_rag import FinanceRag
 
             if not self.demo:
                 self._maybe_auto_sync()
@@ -957,7 +958,7 @@ class ChatApp:
             tid, question = payload
             try:
                 self._log(f"[{_now()}] 提问: {question}")
-                from finance_rag import format_answer
+                from .finance_rag import format_answer
 
                 result = self._rag.answer(question)
                 route = result.get("route", "unknown")
@@ -972,8 +973,8 @@ class ChatApp:
     def _run_sync(self, days: int, idx: int) -> None:
         """后台线程里跑一次同步，再把结果作为一条机器人消息交回主线程。"""
         try:
-            from config import SOURCE_DB
-            from jin10_ingest import sync
+            from .config import SOURCE_DB
+            from .jin10_ingest import sync
 
             target = self.source or SOURCE_DB
             report = sync(target, days=days)
@@ -1011,7 +1012,7 @@ def run(force_reindex: bool = False, source=None, index=None, demo: bool = False
 
 
 if __name__ == "__main__":
-    from config import DEMO_DB, DEMO_INDEX_DB
+    from .config import DEMO_DB, DEMO_INDEX_DB
 
     demo_mode = "--demo" in sys.argv[1:]
     run(force_reindex="--reindex" in sys.argv[1:],

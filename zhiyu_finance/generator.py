@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import os
 
-from config import GEN_DIR
+from .config import GEN_DIR
 
 SYSTEM_PROMPT = "只根据提供的证据回答，不要编造。"
 

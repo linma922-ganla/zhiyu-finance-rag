@@ -124,14 +124,26 @@ python main.py --ingest export --date 2026-11-29
 powershell -ExecutionPolicy Bypass -File setup_jin10.ps1
 ```
 
-Token 读取顺序统一在 `credentials.py`：环境变量 `JIN10_MCP_TOKEN` → DPAPI 文件 → `setup_jin10.ps1` 留下的 CLIXML（读到后自动转存为 DPAPI 文件，之后不再调用 PowerShell）。
+Token 读取顺序统一在 [`zhiyu_finance/credentials.py`](zhiyu_finance/credentials.py)：环境变量 `JIN10_MCP_TOKEN` → DPAPI 文件 → `setup_jin10.ps1` 留下的 CLIXML（读到后自动转存为 DPAPI 文件，之后不再调用 PowerShell）。
 
 同步写入 `data/jin10.sqlite3`（`articles` 与 `sync_days` 两张表），索引另存 `data/jin10_rag_events.sqlite3`。这两个文件以及按日导出的 TXT 都属于授权内容，`.gitignore` 已排除，不要提交。
+
+## 目录结构
+
+| 路径 | 内容 |
+|---|---|
+| [`zhiyu_finance/`](zhiyu_finance/) | 问答、桌面界面、配置、凭证与金十同步实现 |
+| [`demo/`](demo/) | 合成快讯和演示库构建脚本 |
+| [`data/fincuge_wordfreq/`](data/fincuge_wordfreq/) | 随项目分发的金融词典和来源说明 |
+| [`docs/`](docs/) | 金十数据接入文档 |
+| [`tests/`](tests/) | 单元测试与合成语料端到端测试 |
+
+从仓库根目录运行 `python main.py`。Windows 也可用 `start.bat` 启动，或用 `setup_jin10.ps1` 配置定时同步。
 
 ## 架构
 
 ```
-金十 MCP ──> jin10_ingest.py ──> data/jin10.sqlite3 (articles, sync_days)
+金十 MCP ──> zhiyu_finance.jin10_ingest ──> data/jin10.sqlite3 (articles, sync_days)
                                         │
                                         ▼
                               finance_rag.FinanceRag.refresh()
@@ -154,14 +166,14 @@ Token 读取顺序统一在 `credentials.py`：环境变量 `JIN10_MCP_TOKEN` �
 
 | 文件 | 职责 |
 |---|---|
-| `config.py` | 所有路径、时区、演示库位置的唯一来源 |
-| `jin10_ingest.py` | MCP 接入、分页与游标校验、落库、按日导出 |
-| `finance_chunks.py` | 识别内联标题与连续编号，保住同一事件的正文边界 |
-| `finance_query.py` | 词典加载、词形双向映射、集合成员展开 |
-| `finance_news.py` | 确定性简报、集合分项、板块与区域口径 |
-| `finance_rag.py` | 索引维护、日期范围、问答路由、生成与审核 |
-| `generator.py` | 本地 Qwen 生成，只吃证据，不联网 |
-| `main.py` / `app.py` | CLI 与桌面两个入口 |
+| [`config.py`](zhiyu_finance/config.py) | 所有路径、时区、演示库位置的唯一来源 |
+| [`jin10_ingest.py`](zhiyu_finance/jin10_ingest.py) | MCP 接入、分页与游标校验、落库、按日导出 |
+| [`finance_chunks.py`](zhiyu_finance/finance_chunks.py) | 识别内联标题与连续编号，保住同一事件的正文边界 |
+| [`finance_query.py`](zhiyu_finance/finance_query.py) | 词典加载、词形双向映射、集合成员展开 |
+| [`finance_news.py`](zhiyu_finance/finance_news.py) | 确定性简报、集合分项、板块与区域口径 |
+| [`finance_rag.py`](zhiyu_finance/finance_rag.py) | 索引维护、日期范围、问答路由、生成与审核 |
+| [`generator.py`](zhiyu_finance/generator.py) | 本地 Qwen 生成，只吃证据，不联网 |
+| `main.py` / [`app.py`](zhiyu_finance/app.py) | 命令行入口与桌面界面实现 |
 
 ## 局部覆盖与拒答
 
@@ -188,7 +200,7 @@ Token 读取顺序统一在 `credentials.py`：环境变量 `JIN10_MCP_TOKEN` �
 python -m unittest discover -v
 ```
 
-91 个用例，其中 82 个完全离线（凭证、同步窗口、覆盖判定、词典、切片、简报、日期范围），9 个用合成库跑真实链路。后者需要嵌入模型，缺失时自动跳过整组。
+90 个用例，其中 81 个完全离线（凭证、同步窗口、覆盖判定、词典、切片、简报、日期范围），9 个用合成库跑真实链路。后者需要嵌入模型，缺失时自动跳过整组。
 
 ```bash
 # 只跑离线部分

@@ -16,7 +16,7 @@ $taskName = 'ZhiyuRag-Jin10-Daily'
 $state = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'ZhiyuRag\Jin10'
 $credential = Join-Path $state 'token.clixml'
 $log = Join-Path $state 'sync.log'
-$ingest = Join-Path $PSScriptRoot 'jin10_ingest.py'
+$entryPoint = Join-Path $PSScriptRoot 'main.py'
 $db = if ($env:ZHIYU_SOURCE_DB) { $env:ZHIYU_SOURCE_DB } else { Join-Path $PSScriptRoot 'data\jin10.sqlite3' }
 
 if ($Mode -eq 'Status') {
@@ -57,7 +57,7 @@ function Invoke-Jin10 {
             [Runtime.InteropServices.Marshal]::PtrToStringBSTR($tokenPtr), 'Process')
         [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
         $ErrorActionPreference = 'Continue'
-        $lines = & $Python -X utf8 $ingest $Action @Extra 2>&1
+        $lines = & $Python -X utf8 $entryPoint --ingest $Action @Extra 2>&1
         return @{ Code = $LASTEXITCODE; Lines = @($lines | ForEach-Object { $_.ToString() }) }
     }
     finally {

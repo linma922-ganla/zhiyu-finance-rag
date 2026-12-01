@@ -17,11 +17,11 @@ from unicodedata import normalize as normalize_unicode
 
 import numpy as np
 
-from config import EMBED_DIR, INDEX_DB, MARKET_TZ, SOURCE_DB
-from finance_chunks import SENTENCE_END, event_chunks, news_heading, numbered_events
-from finance_news import (NEWS_TOPIC, canonical_news_query, collection_lookups, match_news_brief,
+from .config import EMBED_DIR, INDEX_DB, MARKET_TZ, SOURCE_DB
+from .finance_chunks import SENTENCE_END, event_chunks, news_heading, numbered_events
+from .finance_news import (NEWS_TOPIC, canonical_news_query, collection_lookups, match_news_brief,
                           named_collection_targets)
-from finance_query import Lookup, find_lookups, spelling_pattern
+from .finance_query import Lookup, find_lookups, spelling_pattern
 
 
 INDEX_VERSION = "minilm-v2-event-title"
@@ -613,7 +613,7 @@ class FinanceRag:
             absent = [name for name, pattern in targets if not any(pattern.search(text) for text in corpus)]
             if absent:
                 return refusal(f"本地材料中没有与{'、'.join(absent)}对应的证据。")
-        from generator import generate_local
+        from .generator import generate_local
 
         evidence = "\n".join(
             f"[{i}] {row['published_at']} {row['title']} {item_label(row)}\n{row['text']}"

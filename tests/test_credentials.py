@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import credentials
+from zhiyu_finance import credentials
 
 TOKEN = "sk-" + "a1b2c3d4" * 5   # 43 chars, shaped like the real thing
 

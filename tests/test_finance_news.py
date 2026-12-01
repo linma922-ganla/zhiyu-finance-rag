@@ -1,8 +1,8 @@
 import unittest
 
-from finance_news import (canonical_news_query, match_news_brief, named_collection_targets,
+from zhiyu_finance.finance_news import (canonical_news_query, match_news_brief, named_collection_targets,
                           news_sentences)
-from finance_rag import release_difference
+from zhiyu_finance.finance_rag import release_difference
 
 
 def row(identifier, title, text, market_date="2026-11-28", feed="news"):

@@ -24,7 +24,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from config import DEMO_DB, MARKET_TZ  # noqa: E402
+from zhiyu_finance.config import DEMO_DB, MARKET_TZ  # noqa: E402
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "demo_corpus.json"
 

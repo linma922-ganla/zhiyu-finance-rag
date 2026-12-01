@@ -1,7 +1,7 @@
 import unittest
 
-from finance_news import collection_lookups
-from finance_query import (CONTEXT_NAMES, entities, find_lookups, read_glossary,
+from zhiyu_finance.finance_news import collection_lookups
+from zhiyu_finance.finance_query import (CONTEXT_NAMES, entities, find_lookups, read_glossary,
                            spelling_pattern, word_key)
 
 

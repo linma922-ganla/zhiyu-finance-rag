@@ -1,11 +1,11 @@
 """Synchronize licensed Jin10 MCP news into a local, source-linked RAG corpus.
 
-    python jin10_ingest.py probe                  # handshake + read one page per feed
-    python jin10_ingest.py sync                   # top up from the last synced day to yesterday
-    python jin10_ingest.py sync --days 7          # re-read the last 7 days, today included
-    python jin10_ingest.py sync --date 2026-11-29 # re-read exactly one day
+    python -m zhiyu_finance.jin10_ingest probe                  # handshake + read one page per feed
+    python -m zhiyu_finance.jin10_ingest sync                   # top up from the last synced day to yesterday
+    python -m zhiyu_finance.jin10_ingest sync --days 7          # re-read the last 7 days, today included
+    python -m zhiyu_finance.jin10_ingest sync --date 2026-11-29 # re-read exactly one day
 
-The token comes from :mod:`credentials` (environment, then DPAPI), so the GUI
+The token comes from :mod:`zhiyu_finance.credentials` (environment, then DPAPI), so the GUI
 and this tool always agree on which credential is in play.
 """
 
@@ -27,8 +27,8 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from config import MARKET_TZ, SOURCE_DB as DEFAULT_DB
-from credentials import load_token
+from .config import MARKET_TZ, SOURCE_DB as DEFAULT_DB
+from .credentials import load_token
 
 
 ENDPOINT = "https://mcp.jin10.com/mcp"

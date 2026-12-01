@@ -15,7 +15,7 @@
 | 会话 | 服务端若返回 `MCP-Session-Id`，后续请求需带上 |
 | 本项目用到的工具 | `list_flash`（快讯）、`list_news`（资讯） |
 
-一次完整交互是四步：`initialize` → `notifications/initialized` → `tools/list` → `tools/call`。`jin10_ingest.py` 里的 `Jin10` 类就是按这个顺序实现的，没有引入 MCP SDK，只依赖 `httpx`。
+一次完整交互是四步：`initialize` → `notifications/initialized` → `tools/list` → `tools/call`。[`jin10_ingest.py`](../zhiyu_finance/jin10_ingest.py) 里的 `Jin10` 类就是按这个顺序实现的，没有引入 MCP SDK，只依赖 `httpx`。
 
 ## 2. 申请 Token
 
@@ -94,7 +94,7 @@ JIN10_MCP_TOKEN=sk-你的token
 $env:JIN10_MCP_TOKEN = "sk-你的token"
 ```
 
-`.env` 由 `config.py` 里的 `load_dotenv()` 读取。Token 只走环境变量或加密文件，不接受命令行参数——这样它不会出现在进程列表、shell 历史和 Git 提交里。
+`.env` 由 [`config.py`](../zhiyu_finance/config.py) 里的 `load_dotenv()` 读取。Token 只走环境变量或加密文件，不接受命令行参数——这样它不会出现在进程列表、shell 历史和 Git 提交里。
 
 ## 4. 先 probe，再 sync
 

@@ -21,9 +21,9 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent
 
-# The .env file sits next to this module; it is optional and never committed.
+# Load the optional local .env from the project root.
 load_dotenv(dotenv_path=ROOT / ".env")
 
 # All news timestamps are normalized to UTC+8, matching the source feed.
