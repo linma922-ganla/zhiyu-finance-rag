@@ -1,258 +1,200 @@
 # 知域金融 RAG
 
-把财经快讯做成"可核对证据"的本地问答：每条结论都能追到具体那条快讯、发布时间和原文链接，证据不够就明说不够，不拿相邻品种的数字顶上。
+**把财经快讯变成能按日期、品种和口径提问的本地知识库。**
 
-- **完全离线**：检索、生成、审核全部在本机跑，不需要任何 API Key，也不发外网请求。
-- **事件级检索**：先按标题和编号把同一件事的正文切在一起，再用正文与标题双向量加词项匹配排序。
-- **词形与集合**：沪指／上证综指／上海证券交易所综合股价指数是同一个主体；贵金属、美股、国际油价这类集合问题逐项取证，缺的单独列出。
-- **确定性优先**：能算的不用模型——发布值差值、编号条目、栏目主体、收盘简报都是规则直出，只有开放式问题才交给 0.5B 模型，并再过一道引用与单位审核。
-- **无凭证可试跑**：仓库自带 13 条自编合成语料，不需要金十 Token 就能把整条链路跑通。
+问一句「贵金属最近行情怎么样」→ 确认新闻覆盖日期 → 分别查黄金、白银、铂金和钯金 → 汇总查到的事实，标出缺少证据的品种。
 
-## 快速开始
+`Python 3.12` · `SQLite` · `MiniLM` · `Qwen2.5` · `Tkinter` · `Apache-2.0`
 
-以下命令在仓库根目录执行。
+[演示](#演示) · [架构](#架构) · [关键设计](#关键设计) · [验证结果](#验证结果) · [快速开始](#快速开始) · [接入金十](#接入金十) · [项目结构](#项目结构)
 
-需要 Python 3.12。先装依赖，再下载模型（见下一节），然后：
+## 它解决什么
 
-```bash
-pip install -r config/requirements.txt        # 建议先建虚拟环境，避免污染系统 Python
-python demo/build_demo_db.py           # 生成合成演示库，日期以今天为锚点
-python -m zhiyu_finance --demo --index-only     # 建索引（约 20 个分块）
-python -m zhiyu_finance --demo --cli "昨日沪指收盘报多少点"   # 单次提问
-python -m zhiyu_finance --demo                  # 打开桌面界面
-```
-
-不加 `--cli` 直接运行 `python -m zhiyu_finance` 打开的是同一套界面的正式库模式。
-
-演示库只有 13 条手写快讯，覆盖 3 个同步日，并且**故意缺一天**——这不是数据没取全，而是为了让"覆盖缺口"这件事在演示里看得见。
-
-## 模型准备
-
-两个模型都不进仓库（体积远超 GitHub 单文件 100 MiB 限制），按需下载到 `models/` 下。下载用 Hugging Face 官方 CLI `hf`（随 `huggingface-hub` 安装，旧的 `huggingface-cli` 已弃用）：
-
-```bash
-# 嵌入模型，约 477 MB
-hf download sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 \
-    --local-dir models/multilingual-minilm
-
-# 生成模型，约 954 MB
-hf download Qwen/Qwen2.5-0.5B-Instruct --local-dir models/qwen-05b
-```
-
-路径可用环境变量覆盖：`ZHIYU_EMBED_DIR`、`ZHIYU_GEN_DIR`。显存紧张时设 `ZHIYU_GEN_DEVICE=cpu`；0.5B 在 CPU 上回答一个问题约十几秒。
-
-国内网络访问 `huggingface.co` 常常超时或被代理拦成 502，可以改用镜像（第三方服务，请自行判断可信度）：
-
-```bash
-# bash
-HF_ENDPOINT=https://hf-mirror.com hf download Qwen/Qwen2.5-0.5B-Instruct --local-dir models/qwen-05b
-```
-
-```powershell
-# PowerShell
-$env:HF_ENDPOINT = "https://hf-mirror.com"
-hf download Qwen/Qwen2.5-0.5B-Instruct --local-dir models/qwen-05b
-```
-
-下载完确认目录里确实有权重，而不是只有空文件夹：
-
-```bash
-ls models/qwen-05b          # 应看到 config.json、tokenizer.json 与 *.safetensors
-ls models/multilingual-minilm
-```
-
-程序用 `local_files_only=True` 加载，**不会**在你运行时偷偷联网补文件；目录不全就直接报路径错误，不会静默降级。
-
-### 纯 CPU 机器
-
-没有 NVIDIA 显卡的机器先装 CPU 版 torch，能省下约 2 GB：
-
-```bash
-pip install torch --index-url https://download.pytorch.org/whl/cpu
-```
-
-[`config/requirements.txt`](../config/requirements.txt) 已经把 torch 下限定在 2.7：transformers 5.19 在 import 阶段就访问 `torch.accelerator`，而 torch 2.5/2.6 在没有加速器时会抛异常而不是返回 `None`，症状是 `Could not import module 'PreTrainedModel'`。遇到这句提示先查 torch 版本，不是模型文件的问题。
-
-只要跑确定性路由（简报、编号、发布值、拒答），可以不装生成模型；一旦触发开放式问答，程序会提示缺的是哪个目录。
-
-## 接入自己的授权数据
-
-演示语料不能问答真实行情。要接真实数据，需要自己有金十 MCP 授权，Token 在 <https://mcp.jin10.com/app> 申请。完整步骤见 **[金十接入说明](jin10-setup.md)**。
-
-### 界面里三步接入
-
-1. `python -m zhiyu_finance` 打开界面。第一次运行、还没凭证时会自动弹出「接入金十数据」。
-2. 点说明里的链接去申请，把 `sk-...` 粘进输入框，点「测试并保存」。程序先握手、各取一页验证，**通过了才落盘**（Windows DPAPI 加密到 `%LOCALAPPDATA%\ZhiyuRag\Jin10\token.bin`，只有当前 Windows 账户能解）。
-3. 授权成功后**自动同步最近 7 天并重建索引**，结果作为一条消息写在聊天区。
-
-之后右上角「同步 ▾」随时可用：
-
-| 菜单项 | 作用 |
+| 查财经快讯时遇到的问题 | 知域怎么处理 |
 |---|---|
-| 更新 1 日数据 | 重取今天，收盘后能看到当日完整行情 |
-| 更新近 7 日数据 | 重取今天及之前 6 天，把漏掉的日期补上 |
-| 金十授权设置… | 换 Token、查看当前掩码与来源 |
-| 查看同步状态 | 凭证来源、本地库路径、已有天数与日期范围 |
+| 问的是「上证综指」，快讯标题写的是「沪指」 | 用金融词典识别同一主体，扩展全称、简称和别称，再在候选证据里匹配主体。 |
+| 问「贵金属」，结果只找到黄金 | 将集合问题拆到成员，各查各的证据，缺少的成员单独列出。 |
+| 想知道实际值比预期低多少，检索只返回一条快讯 | 提取同一发布项里的实际值和比较值，核对单位后计算差值，给出文字结论。 |
+| 问了一个日期，找回来的都是相邻日期的消息 | 先检查本地库的日期覆盖。指定日期无记录或指定范围有缺口时，直接说明原因。 |
 
-库里落后于昨天时，界面**启动会自动跑一次 7 天同步**再建索引；设 `ZHIYU_AUTO_SYNC_DAYS=0` 可关掉自动、只保留手动菜单。
+## 演示
 
-### 同步会如实报告覆盖范围
+下面是同一份合成库的终端输出节选。语料包含 13 条手写快讯和资讯，建库锚点为 `2026-11-30`，覆盖 3 个同步日，中间特意空出 `2026-11-27`。所有事件与数值均为演示用。
 
-金十的 `list_flash` 翻若干页后就到底（实测 7 天窗口通常在 30~40 页后 `server_end`），所以"请求 7 天"经常只拿回 2~3 天。程序不会把没拿到的日期标成已同步，而是直说：
+### ① 问一个类别，得到逐项事实
 
-```
-同步完成（请求 2026-11-24 至 2026-11-30）。
-取回快讯 711 条、资讯 40 条。
-实际覆盖 2026-11-28 至 2026-11-30，共 3 天标记为已完成。
-服务端只回溯到 2026-11-28，更早的日期未计入已同步，下次会再试。
-```
+> 贵金属最近行情怎么样
 
-这点很关键：`sync_days` 是索引器判断"这天是否完整"的唯一依据，把没取到的日子写进去，以后每次增量同步都会跳过那个空洞，永远补不上。
-
-### 命令行
-
-```bash
-python -m zhiyu_finance --ingest probe                  # 检查账号能读哪些接口
-python -m zhiyu_finance --ingest sync                   # 从上次同步日之后补到昨天
-python -m zhiyu_finance --ingest sync --days 1          # 重取今天
-python -m zhiyu_finance --ingest sync --days 7          # 重取最近 7 天（含今天）
-python -m zhiyu_finance --ingest sync --date 2026-11-29 # 只重取某一天
-python -m zhiyu_finance --ingest sync --direct          # 忽略系统代理直连
-python -m zhiyu_finance --ingest export --date 2026-11-29
+```text
+本地快讯关于贵金属的分项证据
+• 11月29日快讯，黄金｜现货黄金收报 4182.60 美元/盎司，涨 0.35%。
+• 11月29日快讯，白银｜现货白银收报 53.21 美元/盎司，涨 1.10%。
+• 11月29日快讯，铂金｜现货铂金收报 1658.00 美元/盎司，跌 0.20%。
+证据不足：钯金。
 ```
 
-```powershell
-# Windows：交互式保存 Token，并（可选）注册每天 07:10 的计划任务
-powershell -ExecutionPolicy Bypass -File scripts/setup_jin10.ps1
+### ② 问比较结果，直接给出差值
+
+> 美国11月CPI同比实际值比预期差多少
+
+```text
+美国11月CPI同比：实际值 3.10%，市场预期 3.20%，前值 3.00%。实际值比市场预期低 0.1 个百分点。
 ```
 
-Token 读取顺序统一在 [`zhiyu_finance/credentials.py`](../zhiyu_finance/credentials.py)：环境变量 `JIN10_MCP_TOKEN` → DPAPI 文件 → `scripts/setup_jin10.ps1` 留下的 CLIXML（读到后自动转存为 DPAPI 文件，之后不再调用 PowerShell）。
+### ③ 问到日期缺口，给出明确拒答
 
-同步写入 `data/jin10.sqlite3`（`articles` 与 `sync_days` 两张表），索引另存 `data/jin10_rag_events.sqlite3`。这两个文件以及按日导出的 TXT 都属于授权内容，`.gitignore` 已排除，不要提交。
+> 2026-11-27 沪指收盘报多少点
 
-## 目录结构
+```text
+无法完整回答。所问日期没有已同步的新闻。最近同步日期为 2026-11-29（UTC+8）。
+```
 
-| 路径 | 内容 |
-|---|---|
-| [`zhiyu_finance/`](../zhiyu_finance/) | 问答、桌面界面、配置、凭证与金十同步实现 |
-| [`demo/`](../demo/) | 合成快讯和演示库构建脚本 |
-| [`data/fincuge_wordfreq/`](../data/fincuge_wordfreq/) | 随项目分发的金融词典和来源说明 |
-| [`docs/`](./) | 金十数据接入文档 |
-| [`tests/`](../tests/) | 单元测试与合成语料端到端测试 |
-| [`scripts/`](../scripts/) | Windows 启动和金十定时同步脚本 |
-| [`config/`](../config/) | 安装依赖和环境变量模板 |
-| [`LICENSES/`](../LICENSES/) | Apache-2.0 许可全文和词典署名信息 |
-| [`models/`](../models/) | 本地模型权重目录 |
-| [`logs/`](../logs/) | 本地运行日志目录 |
-
-从仓库根目录运行 `python -m zhiyu_finance`。Windows 也可用 `scripts/start.bat` 启动，或用 `scripts/setup_jin10.ps1` 配置定时同步。旧版视频中的 `python main.py` 对应现在的 `python -m zhiyu_finance`，参数用法相同。
+CLI 和桌面界面都会给出文字回答。内部问答结果中的 `sources` 保留对应证据及其发布时间、来源地址，供程序核查。
 
 ## 架构
 
+```mermaid
+flowchart TD
+    A["合成演示语料 / 授权金十快讯"] --> B["本地新闻库 · SQLite"]
+    B --> C["按标题和编号切分事件"]
+    C --> D["MiniLM 编码正文与标题"]
+    D --> E["本地事件索引"]
+
+    Q["用户提问"] --> F{"核对所问日期的覆盖"}
+    B --> F
+    F -->|日期缺口| N["说明证据缺口"]
+    F -->|覆盖可用| G["按问题类型寻找证据"]
+    E --> G
+    G -->|"发布值、编号、栏目、简报"| H["从证据提取或计算"]
+    G -->|开放式问题| I["词典扩展与混合检索"]
+    I --> J["Qwen 生成候选答案"]
+    J --> K{"核验引用、数值、单位和内容"}
+    K -->|通过| R["输出文字回答"]
+    K -->|未通过| N
+    H --> R
 ```
-金十 MCP ──> zhiyu_finance.jin10_ingest ──> data/jin10.sqlite3 (articles, sync_days)
-                                        │
-                                        ▼
-                              finance_rag.FinanceRag.refresh()
-                        事件切片(finance_chunks) + 双向量编码(MiniLM)
-                                        │
-                                        ▼
-                        data/jin10_rag_events.sqlite3 (news_chunks,
-                                    event_details, news_titles)
-                                        │
-   提问 ──> 日期解析 ──> ┌─ 发布值比对 (match_release)
-                        ├─ 编号条目    (match_numbered)
-                        ├─ 栏目多主体  (match_report_subjects)
-                        ├─ 穷举类拒答  (EXHAUSTIVE_RE)
-                        ├─ 确定性简报  (finance_news.match_news_brief)
-                        └─ 词形/集合检索 ──> Qwen 生成 ──> 引用·数值·单位审核
-                                        │
-                                        ▼
-                              answer + sources(可核对)
-```
 
-| 文件 | 职责 |
+规模较小的本地库用 SQLite 保存新闻、同步记录和索引。嵌入、生成和审核在本机运行。接入真实快讯时，只有同步环节访问金十 MCP。
+
+## 关键设计
+
+| 设计 | 为什么这样做 | 代码 |
+|---|---|---|
+| 按事件切片 | 一条收评里可能同时有指数、板块和成交额。带编号的栏目可按条目提取，保留组别和条号，查询「第 2 条」时能找到对应正文。 | [切片逻辑](../zhiyu_finance/finance_chunks.py) |
+| 正文向量、标题向量和词项匹配共同排序 | 正文提供事件细节，标题提供主题，专有名词的文字匹配补充语义相似度。基础权重为正文相似度加 `0.35 × 词项分` 和 `0.12 × 标题相似度`。 | [索引与排序](../zhiyu_finance/finance_rag.py) |
+| 先确认主体，再汇总集合 | 「沪指」和「上证综指」可映射到同一主体。对贵金属、美股、国际油价等已配置的集合，各成员分别找证据。 | [词典与词形扩展](../zhiyu_finance/finance_query.py) |
+| 规则处理可确定的问题 | 发布数据的实际值、预期值和前值来自同一条证据。编号问答和栏目问答也可直接从本地证据提取。 | [问答路由](../zhiyu_finance/finance_rag.py)、[简报提取](../zhiyu_finance/finance_news.py) |
+| 查覆盖，再答题 | 同步窗口可能只覆盖请求日期的一部分。问答依据实际同步记录和时间口径决定是否拒答或标注缺口。 | [同步与覆盖](../zhiyu_finance/jin10_ingest.py) |
+| 审核生成结果 | 开放式问答将召回的快讯交给本地 Qwen，随后检查引用、原文能否支持数字和单位，再由模型核验内容是否受证据支持。 | [生成](../zhiyu_finance/generator.py)、[审核](../zhiyu_finance/finance_rag.py) |
+
+## 验证结果
+
+在 Python 3.12 和本地 MiniLM 下运行测试，**90 项全部通过**。固定锚点的 13 条合成快讯和资讯生成了 18 个索引分块。
+
+| 验证项 | 范围与结果 |
 |---|---|
-| [`config.py`](../zhiyu_finance/config.py) | 所有路径、时区、演示库位置的唯一来源 |
-| [`jin10_ingest.py`](../zhiyu_finance/jin10_ingest.py) | MCP 接入、分页与游标校验、落库、按日导出 |
-| [`finance_chunks.py`](../zhiyu_finance/finance_chunks.py) | 识别内联标题与连续编号，保住同一事件的正文边界 |
-| [`finance_query.py`](../zhiyu_finance/finance_query.py) | 词典加载、词形双向映射、集合成员展开 |
-| [`finance_news.py`](../zhiyu_finance/finance_news.py) | 确定性简报、集合分项、板块与区域口径 |
-| [`finance_rag.py`](../zhiyu_finance/finance_rag.py) | 索引维护、日期范围、问答路由、生成与审核 |
-| [`generator.py`](../zhiyu_finance/generator.py) | 本地 Qwen 生成，只吃证据，不联网 |
-| [`zhiyu_finance/__main__.py`](../zhiyu_finance/__main__.py) / [`app.py`](../zhiyu_finance/app.py) | 命令行入口与桌面界面实现 |
-
-## 局部覆盖与拒答
-
-这是本项目最该被检验的部分。以下情形一律拒答，并在答案第一行说明原因：
-
-| 情形 | 实际输出 |
-|---|---|
-| 所问日期没有同步记录 | `无法完整回答。所问日期没有已同步的新闻。最近同步日期为 …（UTC+8）。` |
-| 日期范围有缺口 | `无法完整回答。所问日期范围仅同步了 2/5 天。` |
-| 集合里某项没证据 | 简报正文照常给出其它项，末尾补 `证据不足：钯金。` |
-| 问到的品种一条都没命中 | `无法完整回答。本地材料中没有与钯金对应的证据。` |
-| 答案单位与所问单位对不上 | `无法完整回答。本地证据中的数值与答案所用的单位无法对应。` |
-| 要求逐条罗列全部快讯 | `无法完整回答。当前快讯检索无法确认提问所需的全部条目。` |
-
-另外三点口径也写在这里，免得误解：
-
-1. **计划不等于发生**。快讯里的"计划""目标""预计"在答案里必须保留这些限定词，写成确定事实会被审核打回。
-2. **不同主体的数字不混用**。集合问题逐项检索，纳指期货与 QQQ 各查产品本身的证据。
-3. **缺口照实显示**。每条答案的抬头都会写明"新闻发布时间范围…共 N 个已同步日"，缺口日直接列出来。
-
-## 测试
+| 单元与组件 | 81 项通过，覆盖凭证读写、同步窗口、日期解析、词形、事件切片、简报和差值计算。 |
+| 合成库端到端 | 9 项通过，覆盖建索引、集合分项、编号提取、栏目多主体、发布值比对和证据不足时拒答。 |
 
 ```bash
 python -m unittest discover -v
 ```
 
-90 个用例，其中 81 个完全离线（凭证、同步窗口、覆盖判定、词典、切片、简报、日期范围），9 个用合成库跑真实链路。后者需要嵌入模型，缺失时自动跳过整组。
+两组测试均可离线运行。9 项合成库测试需要本地嵌入模型，模型目录缺失时会跳过。以上结果衡量仓库内回归用例的通过情况，真实快讯上的准确率和耗时尚无公开评测。
+
+## 快速开始
+
+需要 **Python 3.12**。在独立的 Python 3.12 环境中，从仓库根目录执行。
 
 ```bash
-# 只跑离线部分
-python -m unittest discover -v -k finance_chunks
-python -m unittest discover -v -k finance_query -k finance_news
-python -m unittest discover -v -k credentials -k jin10_ingest
+python -m pip install -r config/requirements.txt
 ```
 
-## 配置项
+### 模型准备
 
-| 环境变量 | 默认值 | 说明 |
-|---|---|---|
-| `ZHIYU_SOURCE_DB` | `data/jin10.sqlite3` | 新闻库 |
-| `ZHIYU_INDEX_DB` | `data/jin10_rag_events.sqlite3` | 索引库 |
-| `ZHIYU_EMBED_DIR` | `models/multilingual-minilm` | 嵌入模型 |
-| `ZHIYU_GEN_DIR` | `models/qwen-05b` | 生成模型 |
-| `ZHIYU_GLOSSARY` | `data/fincuge_wordfreq/维基金融词典Top500.json` | 金融词典 |
-| `ZHIYU_GEN_DEVICE` | 自动（有 CUDA 用 CUDA） | 生成设备 |
-| `ZHIYU_AUTO_SYNC_DAYS` | `7` | 界面启动自动补数据的窗口天数，`0` 关闭 |
-| `JIN10_MCP_TOKEN` | 空 | 金十 Token；优先级高于界面保存的 DPAPI 文件 |
+先下载嵌入模型。下面的三个演示问题使用规则和本地证据，可在装好 MiniLM 后直接运行。
 
-`--source` / `--index` 可临时覆盖前两项，`--demo` 会把两者都指向 `demo/`。
+```bash
+hf download sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 --local-dir models/multilingual-minilm
+```
 
-## 词典的出处与许可
+需要运行开放式问答时，再下载生成模型。
 
-`data/fincuge_wordfreq/维基金融词典Top500.json` 共 500 条主表 + 3 条补充词条 + 8 条行情关系（news_topics）。
+```bash
+hf download Qwen/Qwen2.5-0.5B-Instruct --local-dir models/qwen-05b
+```
 
-- 397 条的中文释义取自中文维基百科条目导言首句，每条都存了 `wikipedia_revision_url`（带 `oldid` 的永久链接），署名对象为"中文维基百科贡献者"。
-- 103 条为模型补录，`status` 字段标明来源，`provenance` 记录了取用方式与原维基查询结论。
-- 品种之间的对应关系（如"美股→标普500/纳指/道指"）在 `relation_evidence` 里逐条存了适用口径与出处链接。
-- 词频口径与语料版本见 `data/fincuge_wordfreq/方法说明.md`；其中 `rank` 来自公开中文财经语料，只用于候选词排序，**不是某个月的金十词频**。
+两个模型都从本地目录加载。已有权重时可用 `ZHIYU_EMBED_DIR` 和 `ZHIYU_GEN_DIR` 指定目录。纯 CPU 的 Windows 或 Linux 环境可以在安装项目依赖前先装 CPU 版 PyTorch。
 
-许可分层（重要）：
+```bash
+python -m pip install "torch>=2.7,<3" --index-url https://download.pytorch.org/whl/cpu
+```
 
-| 内容 | 许可 |
+### 建库并提问
+
+```bash
+python demo/build_demo_db.py --anchor 2026-11-30
+python -m zhiyu_finance --demo --index-only
+python -m zhiyu_finance --demo --cli "贵金属最近行情怎么样"
+python -m zhiyu_finance --demo --cli "美国11月CPI同比实际值比预期差多少"
+python -m zhiyu_finance --demo --cli "2026-11-27 沪指收盘报多少点"
+```
+
+去掉 `--anchor` 会按执行当天的日期生成新演示库。用 `python -m zhiyu_finance --demo` 打开演示桌面界面，Windows 也可用 `scripts\start.bat --demo`。旧版视频中的 `python main.py` 对应现在的 `python -m zhiyu_finance`，参数用法相同。
+
+## 接入金十
+
+1. 运行 `python -m zhiyu_finance` 打开正式库。首次配置也可以从右上角的「同步 → 金十授权设置」打开。
+2. 申请自己的金十 MCP Token，填入界面并点「测试并保存」。验证成功后，Windows 使用 DPAPI 加密保存。 [金十 MCP 平台](https://mcp.jin10.com/app)
+3. 保存后程序请求近 7 天的数据并更新索引。界面会显示实际覆盖日期，右上角也可手动更新 1 日或近 7 日。
+
+```bash
+python -m zhiyu_finance --ingest probe
+python -m zhiyu_finance --ingest sync --days 7
+```
+
+也可从环境变量或 `config/.env` 读取 Token。指定日期、文本导出、凭证优先级以及 Windows 定时任务见完整说明。 [金十接入说明](jin10-setup.md)
+
+| 配置项 | 默认值或作用 |
 |---|---|
-| 源代码与自写文档 | Apache-2.0（见 [`LICENSES/Apache-2.0.txt`](../LICENSES/Apache-2.0.txt)） |
-| 上述词典 JSON | CC BY-SA 4.0 |
-| 演示语料 | Apache-2.0（自编，不含真实新闻） |
+| `ZHIYU_SOURCE_DB` / `ZHIYU_INDEX_DB` | `data/jin10.sqlite3` / `data/jin10_rag_events.sqlite3` |
+| `ZHIYU_EMBED_DIR` / `ZHIYU_GEN_DIR` | `models/multilingual-minilm` / `models/qwen-05b` |
+| `ZHIYU_GLOSSARY` | `data/fincuge_wordfreq/维基金融词典Top500.json` |
+| `ZHIYU_GEN_DEVICE` | 自动选择设备，可手动设为 `cpu` |
+| `ZHIYU_AUTO_SYNC_DAYS` | 默认 7。设为 0 可关闭桌面启动时的自动补同步。 |
 
-词典因为包含维基衍生内容，整份文件以 CC BY-SA 4.0 发布；这不影响代码本身，但如果要把这份词表并入你自己的数据集再分发，合并后的数据集也需以 CC BY-SA 4.0 发布。详见 [`LICENSES/NOTICE`](../LICENSES/NOTICE)。
+配置模板随项目提供。 [环境变量模板](../config/.env.example)
+
+## 项目结构
+
+```text
+zhiyu_finance/  桌面和命令行入口、问答、切片、检索、生成与同步
+config/         Python 依赖与环境变量模板
+demo/           合成语料与演示库构建脚本
+data/           金融词典、本地新闻库和索引的默认目录
+docs/           README 与金十接入说明
+scripts/        Windows 一键启动与定时同步脚本
+tests/          单元、组件及合成库端到端测试
+models/         本机模型权重目录
+logs/           本机运行日志目录
+LICENSES/       许可证与第三方内容归属
+```
 
 ## 已知限制
 
-- **覆盖不连续**。`list_flash` 顺翻约两天就会返回 `has_more=false`；`search_flash` 能查到更早的单条，但有结果上限且不能翻页。全月回溯尚未实现。
-- **单日可能是快照**。当天同步的记录只到同步时刻，答案抬头会标"当日快照（同步于 HH:MM）"。
-- **生成模型只有 0.5B**。开放式问答的表达质量有限，复杂推理容易漏项；能算的问题都已走规则，不依赖它。1.5B 在同机 8 GB 显存下会 OOM。
-- **演示库是合成的**。13 条语料只覆盖演示所需形态，不代表任何真实行情。
+- **数据回溯取决于上游。** 金十列表接口有回溯边界，请求 7 天可能只得到较短的区间。当天结果以同步时刻的快照为准。
+- **查询受本地覆盖约束。** 系统只能基于已有快讯回答，无法保证穷举某天的全部新闻。
+- **开放式问答受模型和证据约束。** 默认生成模型为 0.5B，复杂推理可能漏掉条件或细节。审核针对给定证据执行。
+- **演示数据规模有限。** 13 条合成样本用来复现行为，真实数据上的覆盖和准确率需单独验证。
+
+## 开发记录
+
+| 日期 | 变更 |
+|---|---|
+| 2026-11-30 | 发布金融版、合成演示和 Windows 启动入口。 [初始发布](https://github.com/linma922-ganla/zhiyu-finance-rag/commit/77dd80c) |
+| 2026-11-30 | 增加界面内金十授权、1 日和 7 日同步与实际覆盖报告。 [同步更新](https://github.com/linma922-ganla/zhiyu-finance-rag/commit/2ee46b5) |
+| 2026-12-01 | 整理 Python 包与仓库目录，统一模块启动方式。 [目录整理](https://github.com/linma922-ganla/zhiyu-finance-rag/commit/a87a324) |
+
+## 许可与词典来源
+
+源代码、自写文档和合成演示语料采用 Apache-2.0。金融词典采用 CC BY-SA 4.0，包含 500 条主表词条、3 条补充词条和 8 条行情关系。主表中 397 条中文释义取自中文维基百科导言首句并保留修订链接，103 条为有来源说明的模型补录。词频排名来自公开中文财经语料。 [Apache-2.0 全文](../LICENSES/Apache-2.0.txt) · [署名与来源](../LICENSES/NOTICE) · [词频方法](../data/fincuge_wordfreq/方法说明.md)
