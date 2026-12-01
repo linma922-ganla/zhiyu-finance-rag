@@ -9,7 +9,6 @@ from decimal import Decimal
 from functools import cached_property
 from hashlib import sha256
 import json
-from math import log1p
 from pathlib import Path
 import re
 import sqlite3
@@ -17,11 +16,12 @@ from unicodedata import normalize as normalize_unicode
 
 import numpy as np
 
-from .config import EMBED_DIR, INDEX_DB, MARKET_TZ, SOURCE_DB
+from .config import EMBED_DIR, INDEX_DB, MARKET_TZ, RETRIEVAL_MODE, SOURCE_DB
 from .finance_chunks import SENTENCE_END, event_chunks, news_heading, numbered_events
 from .finance_news import (NEWS_TOPIC, canonical_news_query, collection_lookups, match_news_brief,
                           named_collection_targets)
 from .finance_query import Lookup, find_lookups, spelling_pattern
+from .retrieval import RRF_DEPTH, lexical_scores, ranked_candidates, reciprocal_rank_fusion, tokens
 
 
 INDEX_VERSION = "minilm-v2-event-title"
@@ -63,13 +63,7 @@ REPORT_SUBJECTS_RE = re.compile(
 
 
 def words(text: str) -> set[str]:
-    terms = set()
-    for token in re.findall(r"[\u3400-\u9fff]+|[a-z0-9]+(?:[._/-][a-z0-9]+)*", text.casefold()):
-        if "\u3400" <= token[0] <= "\u9fff":
-            terms.update(token[i:i + 2] for i in range(max(1, len(token) - 1)))
-        else:
-            terms.add(token)
-    return terms
+    return set(tokens(text))
 
 
 def date_scope(question: str, days: list[str], today: date) -> tuple[str, list[str], str | None]:
@@ -159,7 +153,11 @@ def release_difference(actual: str, reference: str, label: str) -> str | None:
 
 
 class FinanceRag:
-    def __init__(self, source: Path = SOURCE_DB, index: Path | None = None):
+    def __init__(self, source: Path = SOURCE_DB, index: Path | None = None, *,
+                 retrieval_mode: str = RETRIEVAL_MODE):
+        if retrieval_mode not in ("legacy", "bm25_rrf"):
+            raise ValueError("ZHIYU_RETRIEVAL_MODE 仅支持 legacy 或 bm25_rrf。")
+        self.retrieval_mode = retrieval_mode
         self.source = source
         self.index = index if index is not None else INDEX_DB
         self.days: list[str] = []
@@ -475,7 +473,7 @@ class FinanceRag:
         return {"answer": "\n".join(lines), "sources": sources, "route": "report_subjects"}
 
     def retrieve(self, question: str, rows: list[sqlite3.Row], *, limit: int = TOP_K) -> list[dict]:
-        if not rows:
+        if not rows or limit <= 0:
             return []
         question = canonical_news_query(question)
         remainder, report_rows = self.named_report(question, rows)
@@ -483,34 +481,35 @@ class FinanceRag:
         if named_report:
             question, rows = remainder, report_rows
         topic = NEWS_TOPIC.fullmatch(question.strip()) if not named_report else None
-        query_terms = words(question)
-        matches = [query_terms & words(row["text"] if named_report else row["title"] + "\n" + row["text"])
-                   for row in rows]
-        frequencies = Counter(term for terms in matches for term in terms)
-        weights = {term: log1p((len(rows) - frequencies[term] + .5) /
-                               (frequencies[term] + .5)) for term in query_terms}
-        total_weight = sum(weights.values()) or 1.0
-        lexical = np.array([sum(weights[term] for term in sorted(terms)) / total_weight for terms in matches])
+        documents = (row["text"] if named_report else row["title"] + "\n" + row["text"] for row in rows)
+        coverage, bm25 = lexical_scores(question, documents, with_bm25=self.retrieval_mode == "bm25_rrf")
         embeddings = np.stack([np.frombuffer(row["vector"], dtype="<f4") for row in rows])
         query_vector = self.encoder.encode(question, normalize_embeddings=True, show_progress_bar=False)
         dense = embeddings @ query_vector
-        scores = dense + 0.35 * lexical
         title_scores = {}
         for row in rows:
             if row["title_vector"] is not None and row["source_id"] not in title_scores:
                 title_scores[row["source_id"]] = max(
                     0.0, float(np.frombuffer(row["title_vector"], dtype="<f4") @ query_vector)
                 )
-        scores += 0.12 * np.array([title_scores.get(row["source_id"], 0.0) for row in rows])
+        titles = 0.12 * np.array([title_scores.get(row["source_id"], 0.0) for row in rows])
+        scores = dense + titles if bm25 is not None else dense + 0.35 * coverage + titles
         if topic:
             name = topic[1].casefold()
             scores += 0.30 * np.array([name in (row["title"] + " " + row["text"]).casefold() for row in rows])
-        order = np.argsort(-scores, kind="stable")
+        if bm25 is None:
+            order = ranked_candidates(scores, (dense >= .23) | (coverage >= .12), len(rows))
+        else:
+            depth = max(limit, RRF_DEPTH)
+            order = reciprocal_rank_fusion(
+                ranked_candidates(scores, dense >= .23, depth),
+                ranked_candidates(bm25, coverage >= .12, depth),
+            )
         source_counts, event_counts, seen_text, sources = Counter(), Counter(), set(), []
         for index in order:
             row = rows[index]
             source_id = row["source_id"]
-            if source_counts[source_id] >= 3 or (dense[index] < .23 and lexical[index] < .12):
+            if source_counts[source_id] >= 3:
                 continue
             event = (source_id, row["event_group"], row["event_number"])
             if row["event_number"] and event_counts[event] >= 2:
