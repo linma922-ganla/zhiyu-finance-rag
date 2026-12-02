@@ -1,8 +1,7 @@
 # -*- coding: utf-8 -*-
 """企业微信风格客服聊天界面 —— 金融新闻问答的图形界面。
 
-界面只服务金融链路：后台预热时建立事件级新闻索引，提问时把答案与证据条数
-写进日志，界面上只显示最终文字。
+界面只服务金融链路：后台预热时建立事件级新闻索引，问答显示检索进度、最终答案和引用。
 
 单独运行（等价于 python -m zhiyu_finance）：
 
@@ -13,12 +12,10 @@
 
 1. 启动程序时**先出界面**；模型加载、建库、检索、生成全部丢进后台线程，
    所以窗口是"秒开"的，不会卡在白屏等模型。
-2. 后台的一切输出（print、进度条、警告、traceback）一律重定向到 logs/app.log，
-   **界面上一个字都不出现**。
+2. 后台的终端输出（print、模型进度条、警告、traceback）一律重定向到 logs/app.log。
 3. 界面只有一个聊天窗口：左边机器人头像 + 白色气泡，右边我的头像 + 蓝色气泡，
    底部是一条仿企业微信的输入栏（圆角输入框 + 发送按钮）。
-4. 提问只显示最终答案。中间的"分块 / 维度 / 相似度"之类全部不可见，
-   等待期间只有一个"正在输入…"占位气泡。
+4. 等待气泡显示检索命中的证据条数，保留分块和相似度等调试细节在后台。
 
 界面本身不读环境变量里的库路径，由命令行入口通过参数传入，避免两个入口各解释一遍。
 """
@@ -126,10 +123,11 @@ def _friendly_error(exc: BaseException) -> str:
     """把技术异常翻译成一句客服口吻的话。细节只进日志，不进界面。"""
     msg = f"{type(exc).__name__}: {exc}"
     low = msg.lower()
-    if "找不到生成模型" in msg or "找不到嵌入模型" in msg:
-        return "抱歉，本地模型还没有准备好，请按 README 的“模型准备”一节完成下载。"
-    if "找不到金十本地库" in msg or "没有同步完成的日期" in msg:
-        return "抱歉，本地还没有可查询的新闻库，请先完成同步或改用演示库。"
+    from .finance_rag import EmptyCorpusError
+    from .generator import LocalModelError
+
+    if isinstance(exc, (EmptyCorpusError, LocalModelError)):
+        return str(exc)
     if "out of memory" in low or "cuda" in low:
         return "抱歉，本机显存不足，可以先设置 ZHIYU_GEN_DEVICE=cpu 再用。"
     return "抱歉，这个问题我暂时答不上来，请换一种问法试试。"
@@ -351,7 +349,8 @@ class ChatApp:
             self._render(scroll_to_end=True)
         else:
             self._add_message("bot", text, kind="error" if error else "normal")
-        self._set_status("在线", online=True)
+        online = bool(self._rag and self._rag.days)
+        self._set_status("在线" if online else "待准备", online=online)
 
     def _maybe_auto_sync(self) -> None:
         """启动时若库里落后，先补数据再建索引。失败不阻断界面。"""
@@ -370,18 +369,20 @@ class ChatApp:
         self.ui_q.put(("syncing", None, AUTO_SYNC_DAYS))
         try:
             report = jin10_ingest.sync(target, days=AUTO_SYNC_DAYS)
-        except BaseException:
+        except jin10_ingest.Jin10AuthError as exc:
+            self.ui_q.put(("auth_required", AUTO_SYNC_DAYS, str(exc)))
+            return
+        except Exception as exc:
             self._log(f"[{_now()}] 自动补数据失败:\n{traceback.format_exc()}")
             self.ui_q.put(("auto_sync_note", None,
-                           "自动补数据没有成功，先用本地已有内容回答。"
+                           f"自动补数据没有成功：{self._describe_sync_error(exc)} 先用本地已有内容回答。"
                            "可以在右上角「同步」菜单里手动重试。"))
             return
         self._log(f"[{_now()}] 自动补数据完成：{report}")
         self.ui_q.put(("auto_sync_note", None,
                        self._format_sync_report(report, "接着重建索引，请稍候。")))
 
-    def _refresh_after_sync(self) -> str:
-        """Rebuild the index after new rows land; report failure as text, not an exception."""
+    def _make_rag(self):
         from .finance_rag import FinanceRag
 
         options = {}
@@ -389,8 +390,13 @@ class ChatApp:
             options["source"] = self.source
         if self.index:
             options["index"] = self.index
+        return FinanceRag(demo=self.demo, **options)
+
+    def _refresh_after_sync(self) -> str:
+        """Rebuild the index after new rows land; report failure as text, not an exception."""
         try:
-            self._rag = FinanceRag(**options)
+            if self._rag is None:
+                self._rag = self._make_rag()
             stats = self._rag.refresh()
         except BaseException as exc:
             self._log(f"[{_now()}] 同步后重建索引失败:\n{traceback.format_exc()}")
@@ -522,6 +528,8 @@ class ChatApp:
                   command=lambda: self._close_token_dialog()).pack(side="right")
 
         def start() -> None:
+            if submit.cget("state") == "disabled":
+                return
             token = entry.get().strip()
             if not looks_valid(token):
                 hint.configure(text="这看起来不像 Token：应当是 sk- 开头的一长串、不含空格。",
@@ -529,16 +537,6 @@ class ChatApp:
                 return
             submit.configure(state="disabled", text="正在验证…")
             hint.configure(text="正在握手并读取首屏数据，请稍候…", fg=Theme.SUB_FG)
-
-            def work() -> None:
-                try:
-                    from .jin10_ingest import verify_token
-                    report = verify_token(token)
-                except BaseException as exc:
-                    self._log(f"[{_now()}] 授权验证失败:\n{traceback.format_exc()}")
-                    self.root.after(0, lambda: failed(exc))
-                    return
-                self.root.after(0, lambda: succeeded(report))
 
             def failed(exc: BaseException) -> None:
                 submit.configure(state="normal", text="测试并保存")
@@ -557,7 +555,7 @@ class ChatApp:
                 self.root.after(700, self._close_token_dialog)
                 self.root.after(900, self._auto_sync_after_auth)
 
-            threading.Thread(target=work, daemon=True).start()
+            threading.Thread(target=self._validate_token, args=(token, succeeded, failed), daemon=True).start()
 
         entry.focus_set()
         win.bind("<Return>", lambda e: start())
@@ -565,6 +563,18 @@ class ChatApp:
         x = self.root.winfo_rootx() + (self.root.winfo_width() - win.winfo_reqwidth()) // 2
         y = self.root.winfo_rooty() + self._s(80)
         win.geometry(f"+{max(0, x)}+{max(0, y)}")
+
+    def _validate_token(self, token, succeeded, failed) -> None:
+        from .jin10_ingest import verify_token
+
+        try:
+            report = verify_token(token)
+        except Exception as exc:
+            message = self._describe_sync_error(exc)
+            self._log(f"[{_now()}] 授权验证失败：{message}")
+            self.root.after(0, failed, exc)
+        else:
+            self.root.after(0, succeeded, report)
 
     def _close_token_dialog(self) -> None:
         if self._token_win is not None and self._token_win.winfo_exists():
@@ -764,8 +774,13 @@ class ChatApp:
     # 发送 / 收答案
     # ------------------------------------------------------------------
     def _send(self) -> None:
+        from .finance_rag import MAX_QUESTION_CHARS, QUESTION_TOO_LONG
+
         question = self._read_input()
         if not question:
+            return
+        if len(question) > MAX_QUESTION_CHARS:
+            self._add_message("bot", QUESTION_TOO_LONG, kind="error")
             return
         self._clear_input()
         self._add_message("user", question)
@@ -788,16 +803,20 @@ class ChatApp:
                     self._set_status("在线", online=True)
                 elif kind == "answer":
                     self._resolve(tid, payload, error=False)
+                elif kind == "retrieved":
+                    idx = self.typing_msgs.get(tid)
+                    if idx is not None:
+                        self.messages[idx]["text"] = f"检索命中 {payload} 条证据，正在核对…"
+                        self._render(scroll_to_end=True)
+                        break  # 放回事件循环绘制命中状态，再处理可能已排队的答案。
                 elif kind == "error":
                     self._resolve(tid, payload, error=True)
-                elif kind == "fatal":
-                    self._set_status("离线", online=False)
-                    notice = "抱歉，我这边初始化失败了，暂时无法提供服务。"
-                    if self.typing_msgs:
-                        for tid in list(self.typing_msgs):
-                            self._resolve(tid, notice, error=True)
-                    else:
-                        self._add_message("bot", notice, kind="error")
+                elif kind == "init_error":
+                    self._set_status("待准备", online=False)
+                    self._add_message("bot", payload, kind="error")
+                elif kind == "auth_required":
+                    self._pending_days = tid
+                    self._open_token_dialog(reason=payload)
                 elif kind == "syncing":
                     self._set_status(f"正在同步 {payload} 天数据…", online=True)
                 elif kind == "sync_done":
@@ -928,25 +947,16 @@ class ChatApp:
         # ---- 阶段一：补数据 + 预热（加载嵌入模型 + 幂等建索引）----
         try:
             self._log(f"[{_now()}] 预热：检查本地数据并加载模型 ...")
-            from .finance_rag import FinanceRag
-
+            self._rag = self._make_rag()
             if not self.demo:
                 self._maybe_auto_sync()
-
-            options = {}
-            if self.source:
-                options["source"] = self.source
-            if self.index:
-                options["index"] = self.index
-            self._rag = FinanceRag(demo=self.demo, **options)
             stats = self._rag.refresh(force=self.force_reindex)
             self._log(f"[{_now()}] 预热完成：{stats['articles']} 条原始记录，"
                       f"{stats['chunks']} 个索引分块，最新同步日 {stats['dates'][-1]}")
             self.ui_q.put(("ready", None, None))
-        except BaseException:
+        except Exception as exc:
             self._log(f"[{_now()}] 预热失败:\n{traceback.format_exc()}")
-            self.ui_q.put(("fatal", None, None))
-            return
+            self.ui_q.put(("init_error", None, _friendly_error(exc)))
 
         # ---- 阶段二：串行处理同步与提问（避免同时抢模型和写库）----
         while True:
@@ -956,15 +966,29 @@ class ChatApp:
                 self._run_sync(days, idx)
                 continue
             tid, question = payload
+            retrieved = False
+
+            def show_retrieval(count: int) -> None:
+                nonlocal retrieved
+                retrieved = True
+                self.ui_q.put(("retrieved", tid, count))
+
             try:
                 self._log(f"[{_now()}] 提问: {question}")
                 from .finance_rag import format_answer
 
-                result = self._rag.answer(question)
+                if self._rag is None:
+                    self._rag = self._make_rag()
+                was_ready = bool(self._rag.days)
+                result = self._rag.answer(question, on_retrieved=show_retrieval)
+                if self._rag.days and not was_ready:
+                    self.ui_q.put(("ready", None, None))
+                if result["sources"] and not retrieved:
+                    show_retrieval(len(result["sources"]))
                 route = result.get("route", "unknown")
                 detail = result["answer"].splitlines()[-1] if route == "refusal" else f"证据 {len(result['sources'])} 条"
                 self._log(f"[{_now()}] {route} {detail}")
-                self.ui_q.put(("answer", tid, format_answer(result)))
+                self.ui_q.put(("answer", tid, format_answer(result, show_sources=True)))
             except BaseException as exc:
                 # 详细堆栈只进日志
                 self._log(f"[{_now()}] 回答失败:\n{traceback.format_exc()}")
@@ -972,16 +996,19 @@ class ChatApp:
 
     def _run_sync(self, days: int, idx: int) -> None:
         """后台线程里跑一次同步，再把结果作为一条机器人消息交回主线程。"""
-        try:
-            from .config import SOURCE_DB
-            from .jin10_ingest import sync
+        from .config import SOURCE_DB
+        from .jin10_ingest import Jin10AuthError, sync
 
+        try:
             target = self.source or SOURCE_DB
             report = sync(target, days=days)
             self._log(f"[{_now()}] 同步完成：{report}")
             note = self._refresh_after_sync()
             self.ui_q.put(("sync_done", idx, (self._format_sync_report(report, note), False)))
-        except BaseException as exc:
+        except Jin10AuthError as exc:
+            self.ui_q.put(("sync_done", idx, ("同步没有完成：" + str(exc), True)))
+            self.ui_q.put(("auth_required", days, str(exc)))
+        except Exception as exc:
             self._log(f"[{_now()}] 同步失败:\n{traceback.format_exc()}")
             self.ui_q.put(("sync_done", idx,
                            ("同步没有完成：" + self._describe_sync_error(exc), True)))

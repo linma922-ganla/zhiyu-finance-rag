@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Callable
 from contextlib import closing
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -21,13 +22,17 @@ from .finance_chunks import SENTENCE_END, event_chunks, news_heading, numbered_e
 from .finance_news import (NEWS_TOPIC, canonical_news_query, collection_lookups, match_news_brief,
                           named_collection_targets)
 from .finance_query import Lookup, find_lookups, spelling_pattern
+from .generator import LocalModelError, PromptTooLong
 from .retrieval import RRF_DEPTH, lexical_scores, ranked_candidates, reciprocal_rank_fusion, tokens
 
 
 INDEX_VERSION = "minilm-v2-event-title"
 BODY_TOKENS, OVERLAP_TOKENS, TITLE_TOKENS = 90, 12, 30
 DEFAULT_DAYS, TOP_K = 7, 6
-DATE_RE = re.compile(r"(?:(?P<iso_year>20\d{2})[-/](?P<iso_month>\d{1,2})[-/](?P<iso_day>\d{1,2})|(?:(?P<year>20\d{2})年)?(?P<month>\d{1,2})月(?P<day>\d{1,2})[日号])")
+MAX_QUESTION_CHARS = 512
+QUESTION_TOO_LONG = f"问题超过 {MAX_QUESTION_CHARS} 个字符，请缩小提问范围。"
+DATE_RE = re.compile(r"(?<!\d)(?:(?P<iso_year>\d{4})[-/－／](?P<iso_month>\d+)[-/－／](?P<iso_day>\d+)"
+                     r"|(?:(?P<year>\d{4})年\s*)?(?P<month>\d+)月\s*(?P<day>\d+)[日号])")
 RELATIVE_DAYS = {"今天": 0, "今日": 0, "昨天": 1, "昨日": 1, "前天": 2}
 NUMBER_RE = re.compile(r"[-+−]?\d[\d,]*(?:\.\d+)?%?")
 UNIT = (r"(?:万亿|亿|万|千)?(?:元/(?:克|吨|桶|股)|美元/(?:盎司|桶)|个百分点|基点|美元|港元|欧元|人民币|"
@@ -66,15 +71,23 @@ def words(text: str) -> set[str]:
     return set(tokens(text))
 
 
-def date_scope(question: str, days: list[str], today: date) -> tuple[str, list[str], str | None]:
+class EmptyCorpusError(RuntimeError):
+    """No synchronized dates have searchable local news."""
+
+
+def question_dates(question: str, today: date) -> tuple[str, list[date]]:
     wanted = []
     removed = []
     for match in DATE_RE.finditer(question):
+        year = match["iso_year"] or match["year"] or str(today.year)
+        month = match["iso_month"] or match["month"]
+        day = match["iso_day"] or match["day"]
+        if len(month) > 2 or len(day) > 2:
+            raise ValueError("invalid month or day")
+        parsed = date(int(year), int(month), int(day))
         if question[match.end():].lstrip().startswith("当周"):
             continue
-        year = match["iso_year"] or match["year"] or str(today.year)
-        wanted.append(date(int(year), int(match["iso_month"] or match["month"]),
-                           int(match["iso_day"] or match["day"])))
+        wanted.append(parsed)
         removed.append(match.span())
     found = question
     for start, end in reversed(removed):
@@ -85,20 +98,32 @@ def date_scope(question: str, days: list[str], today: date) -> tuple[str, list[s
         found, occurrences = re.subn(pattern, " ", found)
         if occurrences:
             wanted.append(today - timedelta(days=delta))
+    return (found.strip() or question) if wanted else question, wanted
+
+
+def covered_dates(wanted: list[date], days: list[str]) -> tuple[list[str], str | None]:
+    if not days:
+        return [], None
     if not wanted:
         end = date.fromisoformat(days[-1])
-        start = (end - timedelta(days=DEFAULT_DAYS - 1)).isoformat()
+        start = date.fromordinal(max(1, end.toordinal() - DEFAULT_DAYS + 1)).isoformat()
         scope = [day for day in days if day >= start]
         first = date.fromisoformat(scope[0])
         span = [(first + timedelta(days=i)).isoformat() for i in range((end - first).days + 1)]
         missing = [day for day in span if day not in scope]
         gap = ("其中 " + "、".join(missing) + " 无已同步记录。") if missing else None
-        return question, scope, gap
+        return scope, gap
     start, end = min(wanted), max(wanted)
     scope = [day for day in days if start.isoformat() <= day <= end.isoformat()]
     expected = (end - start).days + 1
     gap = None if len(scope) == expected else f"所问日期范围仅同步了 {len(scope)}/{expected} 天。"
-    return found.strip() or question, scope, gap
+    return scope, gap
+
+
+def date_scope(question: str, days: list[str], today: date) -> tuple[str, list[str], str | None]:
+    query, wanted = question_dates(question, today)
+    scope, gap = covered_dates(wanted, days)
+    return query, scope, gap
 
 
 def slice_text(text: str, tokenizer) -> list[str]:
@@ -163,42 +188,35 @@ class FinanceRag:
         self.index = index if index is not None else INDEX_DB
         self.days: list[str] = []
         self.partial_days: dict[str, str] = {}
+        self.stats: dict | None = None
 
     @cached_property
     def encoder(self):
         if not EMBED_DIR.is_dir():
-            raise RuntimeError(
+            raise LocalModelError(
                 f"找不到嵌入模型目录 {EMBED_DIR}。请按 README 的“模型准备”下载 "
                 "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 到该路径，"
                 "或设置环境变量 ZHIYU_EMBED_DIR 指向已有目录。"
             )
         try:
             from sentence_transformers import SentenceTransformer
-        except ModuleNotFoundError as exc:
-            if (exc.name or "").split(".")[0] == "sentence_transformers":
-                raise RuntimeError("缺少依赖，请先执行 pip install -r config/requirements.txt。") from exc
-            # transformers 会把真实原因包成 name 为空的 ModuleNotFoundError。
-            raise RuntimeError(
-                "无法加载 sentence-transformers：当前 torch 版本在无 GPU 环境下不兼容 "
-                "transformers 5.19（需要 torch>=2.7）。请执行 "
-                "pip install -U \"torch>=2.7\"；纯 CPU 机器可用 "
-                "pip install torch --index-url https://download.pytorch.org/whl/cpu。"
+        except (ImportError, OSError, RuntimeError) as exc:
+            raise LocalModelError(
+                "无法加载嵌入模型依赖，请检查当前 Python 环境及 config/requirements.txt。"
             ) from exc
-        except RuntimeError as exc:
-            raise RuntimeError(
-                "无法加载 sentence-transformers：当前 torch 版本在无 GPU 环境下不兼容 "
-                "transformers 5.19（需要 torch>=2.7）。请执行 "
-                "pip install -U \"torch>=2.7\"；纯 CPU 机器可用 "
-                "pip install torch --index-url https://download.pytorch.org/whl/cpu。"
+        try:
+            return SentenceTransformer(str(EMBED_DIR), local_files_only=True)
+        except (OSError, ValueError) as exc:
+            raise LocalModelError(
+                f"嵌入模型文件缺失或无法读取（{EMBED_DIR}）。请检查 ZHIYU_EMBED_DIR 和模型文件。"
             ) from exc
-        return SentenceTransformer(str(EMBED_DIR), local_files_only=True)
 
     def refresh(self, force: bool = False) -> dict:
         if not self.source.is_file():
-            raise RuntimeError("找不到金十本地库，请先完成新闻同步。")
+            raise EmptyCorpusError("找不到金十本地库，请先完成新闻同步或准备演示库。")
         self.index.parent.mkdir(parents=True, exist_ok=True)
         with (closing(sqlite3.connect(self.index, timeout=240)) as db, db,
-              closing(sqlite3.connect(self.source)) as source):
+              closing(sqlite3.connect(self.source.resolve().as_uri() + "?mode=ro", uri=True)) as source):
             source.row_factory = sqlite3.Row
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS index_state (
@@ -224,17 +242,40 @@ class FinanceRag:
             """)
             db.execute("BEGIN IMMEDIATE")
             source.execute("BEGIN")
+            tables = {name for (name,) in source.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            if not {"sync_days", "articles"} <= tables:
+                raise EmptyCorpusError("金十本地库还没有同步完成的日期，请先同步新闻。")
             sync = [list(row) for row in source.execute(
                 "SELECT market_date, recorded_at, flash_stop, news_stop FROM sync_days ORDER BY market_date"
             )]
             day_counts = dict(source.execute("SELECT market_date, count(*) FROM articles GROUP BY market_date"))
-            self.days = [row[0] for row in sync if day_counts.get(row[0], 0)]
-            if not self.days:
-                raise RuntimeError("金十本地库还没有同步完成的日期。")
-            self.partial_days = self.coverage_notes(source, sync)
+            days = []
+            for (day,) in source.execute("""
+                SELECT s.market_date FROM sync_days s
+                WHERE EXISTS (
+                    SELECT 1 FROM articles a WHERE a.market_date=s.market_date
+                    AND (trim(a.title) <> '' OR trim(a.text) <> '')
+                ) ORDER BY s.market_date
+            """):
+                try:
+                    if date.fromisoformat(day).isoformat() == day:
+                        days.append(day)
+                except ValueError:
+                    continue
+            if not days:
+                raise EmptyCorpusError("金十本地库还没有可检索的已同步新闻，请先同步或改用演示库。")
+            partial_days = self.coverage_notes(source, sync, days)
+            revision = None
+            if "corpus_revision" in tables:
+                record = source.execute("SELECT revision FROM corpus_revision WHERE id=1").fetchone()
+                if record:
+                    revision = record[0]
             n = sum(day_counts.values())
             version = INDEX_VERSION
-            stamp = json.dumps([version, str(self.source.resolve()), n, [row[:2] for row in sync]])
+            signature = [version, str(self.source.resolve()), n, [row[:2] for row in sync]]
+            if revision is not None:
+                signature.append(revision)
+            stamp = json.dumps(signature)
             state = dict(db.execute("SELECT key, value FROM index_state"))
             changed = 0
             if force or state.get("stamp") != stamp:
@@ -242,9 +283,11 @@ class FinanceRag:
                 db.executemany("INSERT OR REPLACE INTO index_state VALUES (?, ?)",
                                [("stamp", stamp), ("version", version)])
             count = db.execute("SELECT count(*) FROM news_chunks").fetchone()[0]
-            return {"articles": n, "chunks": count, "updated_articles": changed, "dates": self.days}
+        self.days, self.partial_days = days, partial_days
+        self.stats = {"articles": n, "chunks": count, "updated_articles": changed, "dates": days}
+        return self.stats
 
-    def coverage_notes(self, db: sqlite3.Connection, sync: list[list[str]]) -> dict[str, str]:
+    def coverage_notes(self, db: sqlite3.Connection, sync: list[list[str]], days: list[str]) -> dict[str, str]:
         notes = {}
         earliest = {(row[0], row[1]): row[2] for row in db.execute("""
             SELECT s.recorded_at, a.feed, min(a.published_at)
@@ -252,11 +295,18 @@ class FinanceRag:
             GROUP BY s.recorded_at, a.feed
         """)}
         for day, recorded_at, flash_stop, news_stop in sync:
-            if day not in self.days:
+            if day not in days:
                 continue
             missing = []
-            synced_at = datetime.fromisoformat(recorded_at).astimezone(MARKET_TZ)
-            if day == synced_at.date().isoformat():
+            try:
+                synced_at = datetime.fromisoformat(recorded_at)
+                if synced_at.utcoffset() is None:
+                    raise ValueError("missing timezone")
+                synced_at = synced_at.astimezone(MARKET_TZ)
+            except (ValueError, OverflowError):
+                notes[day] = f"{day} 的同步时刻无效，无法确认当日快照的截止时间。"
+                synced_at = None
+            if synced_at and day == synced_at.date().isoformat():
                 notes[day] = f"{day} 为当日快照（同步于 {synced_at:%H:%M}，UTC+8）。"
             for feed, label, stop in (("flash", "快讯", flash_stop), ("news", "资讯", news_stop)):
                 if stop != "server_end":
@@ -564,17 +614,27 @@ class FinanceRag:
 
         return answer_cpi_review(question, self.source, demo=self.demo)
 
-    def answer(self, question: str) -> dict:
-        if review := self.review(question):
-            return review
-        self.refresh()
+    def answer(self, question: str, *, on_retrieved: Callable[[int], None] | None = None) -> dict:
+        question = question.strip()
+        if not question:
+            return refusal("请输入问题。")
+        if len(question) > MAX_QUESTION_CHARS:
+            return refusal(QUESTION_TOO_LONG)
         try:
-            query, scope, gap = date_scope(question, self.days, datetime.now(MARKET_TZ).date())
+            query, wanted = question_dates(question, datetime.now(MARKET_TZ).date())
         except ValueError:
             return refusal("日期无效，请用 YYYY-MM-DD 或 X月X日提问。")
+        if review := self.review(question):
+            return review
+        try:
+            self.refresh()
+        except EmptyCorpusError as exc:
+            self.days, self.partial_days, self.stats = [], {}, None
+            return refusal(str(exc))
+        scope, gap = covered_dates(wanted, self.days)
         if not scope:
             return refusal(f"所问日期没有已同步的新闻。最近同步日期为 {self.days[-1]}（UTC+8）。")
-        if gap and query != question:
+        if gap and wanted:
             return refusal(gap)
         rows = self.scoped_chunks(scope)
         prefix = f"新闻发布时间范围：{scope[0]} 至 {scope[-1]}（UTC+8，共 {len(scope)} 个已同步日）。"
@@ -614,6 +674,8 @@ class FinanceRag:
         sources = self.retrieve_spellings(query, rows, lookups)
         if not sources:
             return refusal("本地没有检索到足以回答的金十快讯或资讯。")
+        if on_retrieved:
+            on_retrieved(len(sources))
         targets = named_collection_targets(query)
         if targets:
             corpus = [normalize_unicode("NFKC", row["title"] + " " + row["text"]) for row in sources]
@@ -644,7 +706,10 @@ class FinanceRag:
 
 问题：{question}
 答："""
-        raw = generate_local(prompt, max_new_tokens=280)
+        try:
+            raw = generate_local(prompt, max_new_tokens=280)
+        except PromptTooLong as exc:
+            return refusal(str(exc))
         requested_units = set(ASKED_UNIT_RE.findall(normalize_unicode('NFKC', query)))
         bare = raw.strip().rstrip('。')
         if NUMBER_RE.fullmatch(bare):
@@ -698,7 +763,11 @@ class FinanceRag:
 候选答案：{raw}
 引用证据：
 {cited_evidence}"""
-        if generate_local(review, max_new_tokens=12).strip().upper().rstrip(".。") != "PASS":
+        try:
+            verdict = generate_local(review, max_new_tokens=12)
+        except PromptTooLong as exc:
+            return refusal(str(exc))
+        if verdict.strip().upper().rstrip(".。") != "PASS":
             return unavailable
         return {"answer": prefix + "\n" + "\n".join(lines),
                 "sources": [{**sources[i - 1], "ref": i} for i in cited_ids], "route": "evidence_answer"}
@@ -711,8 +780,15 @@ def item_label(row: dict) -> str:
     return f"{section}第 {row['event_number']} 条"
 
 
-def format_answer(result: dict) -> str:
-    """Render the same plain-text answer for the desktop and the CLI."""
+def format_answer(result: dict, *, show_sources: bool = False) -> str:
+    """Render the answer, with optional numbered source titles for the desktop."""
     answer = LINK_RE.sub(r"\1", result["answer"])
-    answer = URL_RE.sub("", re.sub(r"[ \t]*\[[0-9][0-9 \t,，、–-]*\]", "", answer))
-    return "\n".join(line.rstrip() for line in answer.splitlines()).strip()
+    if not show_sources:
+        answer = re.sub(r"[ \t]*\[[0-9][0-9 \t,，、–-]*\]", "", answer)
+    answer = "\n".join(line.rstrip() for line in URL_RE.sub("", answer).splitlines()).strip()
+    if show_sources:
+        sources = [f"[{row['ref']}] {row.get('title') or row.get('published_at') or '本地快讯'}"
+                   for row in result["sources"] if "ref" in row]
+        if sources:
+            answer += "\n\n引用来源\n" + "\n".join(sources)
+    return answer

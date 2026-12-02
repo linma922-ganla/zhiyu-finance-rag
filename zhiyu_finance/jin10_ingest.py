@@ -12,7 +12,7 @@ and this tool always agree on which credential is in play.
 from __future__ import annotations
 
 import argparse
-from contextlib import closing
+from contextlib import closing, contextmanager
 from datetime import date, datetime, time, timedelta, timezone
 from hashlib import sha256
 from html import unescape
@@ -33,9 +33,16 @@ from .credentials import load_token
 
 ENDPOINT = "https://mcp.jin10.com/mcp"
 FEEDS = {"flash": "list_flash", "news": "list_news"}
+DB_WRITE_TIMEOUT = 30
+AUTH_MESSAGE = ("金十 Token 已失效或未授权，请在「同步 → 金十授权设置」中重新验证。"
+                "如设置了 JIN10_MCP_TOKEN，也请更新该环境变量。")
 
 
 class SyncError(Exception):
+    pass
+
+
+class Jin10AuthError(SyncError):
     pass
 
 
@@ -77,6 +84,8 @@ class Jin10:
                 sleep(attempt + 1)
             except httpx.ReadTimeout:
                 raise Jin10ReadTimeout(f"{description} 等待金十响应超时。") from None
+            except (httpx.WriteTimeout, httpx.PoolTimeout):
+                raise SyncError(f"{description} 发送请求或等待连接超时，请稍后重试。") from None
 
     def send(self, method: str, params: dict, *, notification: bool = False) -> dict:
         self.request_id += 1
@@ -86,7 +95,7 @@ class Jin10:
         with self.client.stream("POST", ENDPOINT, json=payload, headers=self.headers) as response:
             status = response.status_code
             if status in (401, 403):
-                raise SyncError(f"{method} 返回 HTTP {status}，请核对 Token 与接口权限。")
+                raise Jin10AuthError(AUTH_MESSAGE)
             if status == 429:
                 raise SyncError("金十接口限流或额度不足，本次同步没有提交。")
             if not 200 <= status < 300:
@@ -116,6 +125,9 @@ class Jin10:
         if not isinstance(message, dict) or message.get("id") != self.request_id:
             raise SyncError(f"{method} 响应 ID 不匹配。")
         if "error" in message:
+            error = message["error"]
+            if isinstance(error, dict) and str(error.get("code")) in ("401", "403"):
+                raise Jin10AuthError(AUTH_MESSAGE)
             raise SyncError(f"{method} 返回 MCP 错误。")
         if not isinstance(message.get("result"), dict):
             raise SyncError(f"{method} 缺少 MCP result。")
@@ -151,12 +163,14 @@ class Jin10:
 
     def tool_data(self, name: str, args: dict):
         result = self.request("tools/call", {"name": name, "arguments": args})
+        body = result.get("structuredContent")
+        if isinstance(body, dict) and str(body.get("status")) in ("401", "403"):
+            raise Jin10AuthError(AUTH_MESSAGE)
         if result.get("isError"):
             raise SyncError(f"{name} 调用失败，请核对权限和调用额度。")
-        body = result.get("structuredContent")
         if not isinstance(body, dict):
             raise SyncError(f"{name} 缺少用于机器读取的 structuredContent。")
-        if not isinstance(body, dict) or str(body.get("status")) != "200":
+        if str(body.get("status")) != "200":
             raise SyncError(f"{name} 未返回成功的数据响应。")
         if "data" not in body:
             raise SyncError(f"{name} 的成功响应缺少 data。")
@@ -176,10 +190,13 @@ def normalize(item: dict, feed: str) -> dict:
         raise SyncError(
             f"{feed} 条目缺少 {', '.join(sorted(missing))}，返回字段为 {', '.join(sorted(item))}。"
         )
-    stamp = datetime.fromisoformat(item["time"])
-    if stamp.tzinfo is None:
-        raise SyncError("接口返回了没有时区的新闻时间。")
-    published = stamp.astimezone(MARKET_TZ)
+    try:
+        stamp = datetime.fromisoformat(item["time"])
+        if stamp.utcoffset() is None:
+            raise SyncError("接口返回了没有时区的新闻时间。")
+        published = stamp.astimezone(MARKET_TZ)
+    except (TypeError, ValueError, OverflowError):
+        raise SyncError(f"{feed} 条目的发布时间无效，本次同步没有提交。") from None
     item_id = str(item.get("id") or "")
     url = item.get("url")
     if not url and re.fullmatch(r"[0-9]+", item_id):
@@ -254,7 +271,12 @@ def start_date(path: Path, last: date) -> date:
         prepare_db(db)
         value = db.execute("SELECT max(market_date) FROM sync_days WHERE market_date < ?",
                            (last.isoformat(),)).fetchone()[0]
-    return date.fromisoformat(value) + timedelta(days=1) if value else last
+    if value:
+        try:
+            return date.fromisoformat(value) + timedelta(days=1)
+        except ValueError:
+            raise SyncError("本地同步记录的日期无效，请用 --date 或 --days 指定要重同步的日期。") from None
+    return last
 
 
 def resolve_range(today: date, days: int, explicit: date | None = None) -> tuple[date, date]:
@@ -267,8 +289,8 @@ def resolve_range(today: date, days: int, explicit: date | None = None) -> tuple
     """
     if explicit is not None:
         return explicit, explicit
-    if days < 1:
-        raise ValueError("同步天数必须大于 0。")
+    if not 1 <= days <= today.toordinal():
+        raise ValueError("同步天数超出有效日期范围。")
     return today - timedelta(days=days - 1), today
 
 
@@ -321,6 +343,22 @@ def verify_token(token: str, *, direct: bool = False) -> str:
     return "认证通过：" + "、".join(f"{name} 首批 {count} 条" for name, count in counts.items())
 
 
+@contextmanager
+def news_writer(path: Path, *, initialize: bool = False):
+    """Serialize writes to the corpus and give lock contention a recoverable error."""
+    try:
+        with closing(sqlite3.connect(path, timeout=DB_WRITE_TIMEOUT)) as db, db:
+            if initialize:
+                prepare_db(db)
+            db.execute("BEGIN IMMEDIATE")
+            yield db
+    except sqlite3.OperationalError as exc:
+        code = getattr(exc, "sqlite_errorcode", 0) & 0xFF
+        if code in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+            raise SyncError("本地新闻库正被另一个任务使用，请等它完成后重试。") from None
+        raise
+
+
 def store_articles(path: Path, rows: list[dict], first: date, last: date, stops: dict,
                    covered_from: date | None) -> int:
     """Store rows, and record as complete only the days the server really reached.
@@ -333,8 +371,7 @@ def store_articles(path: Path, rows: list[dict], first: date, last: date, stops:
     path.parent.mkdir(parents=True, exist_ok=True)
     start = covered_from
     marked = 0
-    with closing(sqlite3.connect(path)) as db, db:
-        prepare_db(db)
+    with news_writer(path, initialize=True) as db:
         if rows:
             db.executemany("""
                 INSERT INTO articles (id, feed, title, text, published_at, market_date, source_url)
@@ -351,6 +388,17 @@ def store_articles(path: Path, rows: list[dict], first: date, last: date, stops:
                 VALUES (?, ?, ?, ?)
             """, ((day, now, stops["flash"], stops["news"]) for day in days))
             marked = (last - start).days + 1
+        if rows or marked:
+            # The index must see same-second edits and edits with no new coverage day.
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS corpus_revision (
+                    id INTEGER PRIMARY KEY CHECK (id = 1), revision INTEGER NOT NULL
+                )
+            """)
+            db.execute("""
+                INSERT INTO corpus_revision VALUES (1, 1)
+                ON CONFLICT(id) DO UPDATE SET revision=revision+1
+            """)
     return marked
 
 
@@ -375,9 +423,8 @@ def archive_flash_text(path: Path, first: date | None = None, last: date | None 
         raise SyncError("尚无金十本地数据，请先执行同步。")
     directory = path.with_name("jin10_flash_text")
     directory.mkdir(exist_ok=True)
-    with closing(sqlite3.connect(path, timeout=30)) as db, db:
-        # Serialize exports with sync writes so an older snapshot cannot replace a newer file.
-        db.execute("BEGIN IMMEDIATE")
+    # Serialize exports with sync writes so an older snapshot cannot replace a newer file.
+    with news_writer(path) as db:
         days = db.execute("SELECT DISTINCT market_date FROM articles WHERE feed='flash' ORDER BY 1")
         written = 0
         for (key,) in days:
@@ -422,7 +469,11 @@ def needs_sync(db: Path) -> bool:
             return True
     if not row or not row[0]:
         return True
-    return date.fromisoformat(row[0]) < datetime.now(MARKET_TZ).date() - timedelta(days=1)
+    try:
+        newest = date.fromisoformat(row[0])
+    except ValueError:
+        return True
+    return newest < datetime.now(MARKET_TZ).date() - timedelta(days=1)
 
 
 def sync(db: Path, *, days: int | None = None, day: date | None = None,
@@ -435,9 +486,10 @@ def sync(db: Path, *, days: int | None = None, day: date | None = None,
     """
     today = datetime.now(MARKET_TZ).date()
     if days is not None:
-        if days < 1:
-            raise SyncError("同步天数必须大于 0。")
-        first, last = resolve_range(today, days)
+        try:
+            first, last = resolve_range(today, days)
+        except ValueError as exc:
+            raise SyncError(str(exc)) from None
     elif day is not None:
         if day > today:
             raise SyncError("不能同步未来日期。")

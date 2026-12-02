@@ -53,21 +53,24 @@ def resolve_paths(args: argparse.Namespace) -> tuple[Path, Path]:
 def run_cli(question: str | None, *, force: bool, index_only: bool,
             source: Path, index: Path, demo: bool) -> None:
     from .finance_rag import FinanceRag, format_answer
+    from .generator import LocalModelError
 
     rag = FinanceRag(source=source, index=index, demo=demo)
+    result = None
     if question and not index_only and not force:
-        if review := rag.review(question):
-            print(format_answer(review))
-            return
-    stats = rag.refresh(force=force)
-    print(f"新闻库：{stats['articles']} 条原始记录，{stats['chunks']} 个索引分块，"
-          f"最新同步日 {stats['dates'][-1]}（UTC+8）。")
-    if demo:
-        print("提示：当前使用自编合成演示语料，回答只取自该语料。")
+        result = rag.answer(question)
+        stats = rag.stats
+    else:
+        stats = rag.refresh(force=force)
+    if stats:
+        print(f"新闻库：{stats['articles']} 条原始记录，{stats['chunks']} 个索引分块，"
+              f"最新同步日 {stats['dates'][-1]}（UTC+8）。")
+        if demo:
+            print("提示：当前使用自编合成演示语料，回答只取自该语料。")
     if index_only:
         return
     if question:
-        print(format_answer(rag.answer(question)))
+        print(format_answer(result if result is not None else rag.answer(question)))
         return
     print("直接输入问题，输入 /exit 退出。")
     while True:
@@ -79,7 +82,10 @@ def run_cli(question: str | None, *, force: bool, index_only: bool,
         if query == "/exit":
             return
         if query:
-            print(format_answer(rag.answer(query)))
+            try:
+                print(format_answer(rag.answer(query)))
+            except LocalModelError as exc:
+                print(str(exc), file=sys.stderr)
 
 
 def run_ingest(args: argparse.Namespace) -> int:
@@ -114,8 +120,15 @@ def main(argv: list[str] | None = None) -> int:
 
     source, index = resolve_paths(args)
     if args.cli is not None or args.index_only:
-        run_cli(args.cli or None, force=args.reindex, index_only=args.index_only,
-                source=source, index=index, demo=args.demo)
+        from .finance_rag import EmptyCorpusError
+        from .generator import LocalModelError
+
+        try:
+            run_cli(args.cli or None, force=args.reindex, index_only=args.index_only,
+                    source=source, index=index, demo=args.demo)
+        except (EmptyCorpusError, LocalModelError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
         return 0
 
     from . import app
