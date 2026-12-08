@@ -21,8 +21,8 @@ import sys
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from zhiyu_finance.config import DEMO_DB, MARKET_TZ  # noqa: E402
 

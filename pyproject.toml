@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "zhiyu-finance-rag"
+version = "0.1.0"
+description = "Local-first question answering and event replay for Chinese financial news"
+readme = "docs/README.en.md"
+requires-python = ">=3.12,<3.13"
+license = "Apache-2.0 AND CC-BY-SA-4.0"
+license-files = ["LICENSES/Apache-2.0.txt", "LICENSES/NOTICE"]
+keywords = ["rag", "chinese-nlp", "finance", "financial-news"]
+dynamic = ["dependencies", "optional-dependencies"]
+
+[project.urls]
+Repository = "https://github.com/linma922-ganla/zhiyu-finance-rag"
+Demo = "https://www.zhihu.com/project/detail/30901"
+Issues = "https://github.com/linma922-ganla/zhiyu-finance-rag/issues"
+
+[project.scripts]
+zhiyu-finance = "zhiyu_finance.__main__:main"
+zhiyu-build-demo = "zhiyu_finance.demo.build_demo_db:main"
+
+[tool.setuptools]
+packages = ["zhiyu_finance", "zhiyu_finance.demo", "zhiyu_finance.glossary"]
+include-package-data = false
+
+[tool.setuptools.package-dir]
+"zhiyu_finance.demo" = "demo"
+"zhiyu_finance.glossary" = "data/fincuge_wordfreq"
+
+[tool.setuptools.package-data]
+"zhiyu_finance.demo" = ["fixtures/demo_corpus.json", "fixtures/cpi_review.json"]
+"zhiyu_finance.glossary" = ["维基金融词典Top500.json", "方法说明.md"]
+
+[tool.setuptools.dynamic]
+dependencies = {file = ["config/requirements-core.txt"]}
+optional-dependencies.local-models = {file = ["config/requirements-models.txt"]}

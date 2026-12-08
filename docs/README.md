@@ -1,5 +1,7 @@
 # 知域金融 RAG
 
+中文 · [English](README.en.md) · [在线体验](https://www.zhihu.com/project/detail/30901) · [提交一道真实问题](https://github.com/linma922-ganla/zhiyu-finance-rag/issues/new?template=question.yml)
+
 **把财经快讯变成能按日期、品种和口径提问的本地知识库。**
 
 问一句「贵金属最近行情怎么样」→ 确认新闻覆盖日期 → 分别查黄金、白银、铂金和钯金 → 汇总查到的事实，标出缺少证据的品种。
@@ -186,6 +188,15 @@ python -m tests.retrieval.compare --local
 ```
 
 ## 快速开始
+
+只体验 CPI 合成复盘时，在 Python 3.12 环境里执行以下命令即可。基础包自带演示快照，无需金十账号或模型权重。
+
+```bash
+python -m pip install "zhiyu-finance-rag @ git+https://github.com/linma922-ganla/zhiyu-finance-rag.git"
+zhiyu-finance --demo --cli "2026年11月美国CPI公布后30分钟，现货黄金、美元指数和纳指期货怎么走？"
+```
+
+安装版把日志和数据库保存在用户目录。Windows 默认使用 `%LOCALAPPDATA%/zhiyu-finance-rag`，Linux 默认使用 `~/.local/share/zhiyu-finance-rag`，也支持 `XDG_DATA_HOME`。使用安装版做全文检索时，安装 `local-models` 可选依赖，将 `ZHIYU_EMBED_DIR` 和 `ZHIYU_GEN_DIR` 指向下载的模型。运行 `zhiyu-build-demo --anchor 2026-11-30` 可生成演示数据库。下面的步骤供源码用户使用。
 
 需要 **Python 3.12**。在独立的 Python 3.12 环境中，从仓库根目录执行。
 

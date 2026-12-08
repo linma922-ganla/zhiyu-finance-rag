@@ -22,7 +22,12 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-ROOT = Path(__file__).resolve().parent.parent
+PACKAGE_DIR = Path(__file__).resolve().parent
+PACKAGED = (PACKAGE_DIR / "demo" / "fixtures" / "cpi_review.json").is_file()
+ROOT = PACKAGE_DIR.parent
+if PACKAGED:
+    user_data = os.getenv("LOCALAPPDATA") if os.name == "nt" else os.getenv("XDG_DATA_HOME")
+    ROOT = Path(user_data or Path.home() / ".local" / "share") / "zhiyu-finance-rag"
 
 # Keep local configuration beside its tracked template.
 load_dotenv(dotenv_path=ROOT / "config" / ".env")
@@ -48,9 +53,8 @@ SOURCE_DB = _path(os.getenv("ZHIYU_SOURCE_DB"), DATA_DIR / "jin10.sqlite3")
 INDEX_DB = _path(os.getenv("ZHIYU_INDEX_DB"), DATA_DIR / "jin10_rag_events.sqlite3")
 EMBED_DIR = _path(os.getenv("ZHIYU_EMBED_DIR"), ROOT / "models" / "multilingual-minilm")
 GEN_DIR = _path(os.getenv("ZHIYU_GEN_DIR"), ROOT / "models" / "qwen-05b")
-GLOSSARY_PATH = _path(
-    os.getenv("ZHIYU_GLOSSARY"), DATA_DIR / "fincuge_wordfreq" / "维基金融词典Top500.json"
-)
+glossary_dir = PACKAGE_DIR / "glossary" if PACKAGED else DATA_DIR / "fincuge_wordfreq"
+GLOSSARY_PATH = _path(os.getenv("ZHIYU_GLOSSARY"), glossary_dir / "维基金融词典Top500.json")
 
 # How many days the GUI re-reads when it tops the corpus up automatically, and
 # the window behind the "更新近 7 日" menu item. 0 turns the automatic pass off
@@ -61,5 +65,6 @@ RETRIEVAL_MODE = os.getenv("ZHIYU_RETRIEVAL_MODE", "").strip().lower() or "legac
 
 # Shipped demo corpus: synthetic snippets only, never the licensed feed.
 DEMO_DIR = ROOT / "demo"
+DEMO_FIXTURES = (PACKAGE_DIR / "demo" if PACKAGED else DEMO_DIR) / "fixtures"
 DEMO_DB = DEMO_DIR / "jin10_demo.sqlite3"
 DEMO_INDEX_DB = DEMO_DIR / "jin10_demo_events.sqlite3"

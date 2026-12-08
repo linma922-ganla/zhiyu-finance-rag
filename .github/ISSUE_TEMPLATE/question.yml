@@ -1,0 +1,18 @@
+name: 提交一道真实问题 / Share a question
+description: 用平时的说法提问，并告诉我们你会如何判断回答是否有用。
+title: "[问答反馈] "
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: 你会怎么问？ / What would you ask?
+      placeholder: 例如，昨天美油和布油分别收在哪？可以给出比较的具体日期。
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 答案里需要有什么？ / What should the answer cover?
+      placeholder: 例如，两个品种各自的结算价、单位、日期及证据出处。
+    validations:
+      required: true

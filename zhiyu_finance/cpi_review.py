@@ -12,7 +12,7 @@ from unicodedata import normalize
 
 from pydantic import AwareDatetime, BaseModel, Field, ValidationError, field_validator
 
-from .config import MARKET_TZ, ROOT
+from .config import DEMO_FIXTURES, MARKET_TZ
 from .finance_query import entities, word_key
 
 
@@ -248,7 +248,7 @@ def answer_cpi_review(question: str, source: Path, *, demo: bool = False) -> dic
 
     configured = os.getenv("ZHIYU_CPI_SNAPSHOT", "").strip()
     if demo or configured:
-        path = ROOT / "demo" / "fixtures" / "cpi_review.json" if demo else Path(configured)
+        path = DEMO_FIXTURES / "cpi_review.json" if demo else Path(configured)
         try:
             snapshot = ReviewSnapshot.model_validate_json(path.read_bytes())
         except (OSError, ValidationError):
