@@ -14,10 +14,10 @@ The interface, example questions and financial glossary are in Chinese. The Engl
 
 How did spot gold, the US Dollar Index and Nasdaq futures move in the 30 minutes after a US inflation release? The repository includes a small replay with a release timestamp, minute bars and a news item. After installing the Python dependencies, you can run this example offline without a Jin10 account or model downloads.
 
-Activate a Python 3.12 environment and install the package from GitHub. This replay uses the lightweight base installation.
+Activate a Python 3.12 environment and run the two commands below to install the v0.1.0 wheel from GitHub and replay the event. [View the release](https://github.com/linma922-ganla/zhiyu-finance-rag/releases/tag/v0.1.0)
 
 ```bash
-python -m pip install "zhiyu-finance-rag @ git+https://github.com/linma922-ganla/zhiyu-finance-rag.git"
+python -m pip install "https://github.com/linma922-ganla/zhiyu-finance-rag/releases/download/v0.1.0/zhiyu_finance_rag-0.1.0-py3-none-any.whl"
 zhiyu-finance --demo --cli "2026年11月美国CPI公布后30分钟，现货黄金、美元指数和纳指期货怎么走？"
 ```
 

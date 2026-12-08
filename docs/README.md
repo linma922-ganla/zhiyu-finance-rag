@@ -189,10 +189,10 @@ python -m tests.retrieval.compare --local
 
 ## 快速开始
 
-只体验 CPI 合成复盘时，在 Python 3.12 环境里执行以下命令即可。基础包自带演示快照，无需金十账号或模型权重。
+在 Python 3.12 环境里运行以下两条命令，直接安装 GitHub 上的 v0.1.0 发行包并复盘一次 CPI 公布后的市场变化。包内自带合成快照，无需金十账号或模型权重。 [查看发行版](https://github.com/linma922-ganla/zhiyu-finance-rag/releases/tag/v0.1.0)
 
 ```bash
-python -m pip install "zhiyu-finance-rag @ git+https://github.com/linma922-ganla/zhiyu-finance-rag.git"
+python -m pip install "https://github.com/linma922-ganla/zhiyu-finance-rag/releases/download/v0.1.0/zhiyu_finance_rag-0.1.0-py3-none-any.whl"
 zhiyu-finance --demo --cli "2026年11月美国CPI公布后30分钟，现货黄金、美元指数和纳指期货怎么走？"
 ```
 
