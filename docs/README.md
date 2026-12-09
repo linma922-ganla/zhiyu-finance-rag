@@ -1,6 +1,6 @@
 # 知域金融 RAG
 
-中文 · [English](README.en.md) · [在线体验](https://www.zhihu.com/project/detail/30901) · [提交一道真实问题](https://github.com/linma922-ganla/zhiyu-finance-rag/issues/new?template=question.yml)
+中文 · [English](README.en.md) · [在线体验](https://www.zhihu.com/project/detail/30901) · [提交一道真实问题](https://github.com/linma922-ganla/zhiyu-finance-rag/issues/new?template=question.yml) · [参与贡献](CONTRIBUTING.md)
 
 **把财经快讯变成能按日期、品种和口径提问的本地知识库。**
 

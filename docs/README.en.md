@@ -1,6 +1,6 @@
 # Zhiyu Finance RAG
 
-[中文 README](https://github.com/linma922-ganla/zhiyu-finance-rag/blob/main/docs/README.md) · [Try the Chinese-language app on Zhihu](https://www.zhihu.com/project/detail/30901) · [Report a question that went wrong](https://github.com/linma922-ganla/zhiyu-finance-rag/issues)
+[中文 README](https://github.com/linma922-ganla/zhiyu-finance-rag/blob/main/docs/README.md) · [Try the Chinese-language app on Zhihu](https://www.zhihu.com/project/detail/30901) · [Report a question that went wrong](https://github.com/linma922-ganla/zhiyu-finance-rag/issues) · [Contributing (Chinese)](https://github.com/linma922-ganla/zhiyu-finance-rag/blob/main/docs/CONTRIBUTING.md)
 
 Zhiyu answers questions about Chinese financial news from a local archive. Ask how precious metals performed and it looks up gold, silver, platinum and palladium individually. If the archive covers only three metals, you get the facts for those three and a note identifying the missing one. Answers retain references to the underlying reports.
 
