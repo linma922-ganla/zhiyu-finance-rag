@@ -1,3 +1,4 @@
+import { dashboard, startSync } from "./sync.js";
 import { evaluation } from "./evaluation.js";
 import { $, el, icon, button, detail, toast } from "./ui.js";
 import { answerView, emptyView } from "./answer.js";
@@ -135,23 +136,15 @@ async function ask(q) {
     inputState();
   }
 }
+function chooseDate(day) {
+  fresh();
+  $("#day").value = day;
+  inputState();
+}
 function overview() {
   if (!status) return boot();
   selectPage("data");
-  const content = el("article", "report",
-    el("h3", "", status.synthetic ? "合成演示库" : "本地新闻库"),
-    el("p", "", status.synthetic ? "语料与 CPI 快照均为手写合成数据，所有报价与事件仅用于演示。" :
-      "本页只展示当前配置的新闻库。发布日期基于 UTC+8。"),
-    el("div", "detail-row", "记录数量", el("b", "", String(status.articles))),
-    el("div", "detail-row", "同步日数", el("b", "", String(status.dates.length))),
-    el("div", "detail-row", "运行模式", el("b", "", status.mode)),
-    el("div", "detail-row", "时区", el("b", "", status.timezone)));
-  const choices = el("div", "options");
-  for (const day of [...status.dates].reverse()) {
-    choices.append(button(day, "chip", () => { fresh(); $("#day").value = day; inputState(); }, "calendar"));
-  }
-  $("#result").replaceChildren(el("h1", "", "数据概览"), content,
-    el("h3", "", "按发布日期提问"), choices);
+  dashboard(status, chooseDate, refreshStatus);
 }
 function showHelp() {
   detail("使用说明",
@@ -167,6 +160,7 @@ $("#new").onclick = fresh;
 $("#dataset").onclick = overview;
 $("#clear").onclick = () => { history = []; drawHistory(); toast("提问记录已清空"); };
 $("#help").onclick = showHelp;
+$("#sync-settings").onclick = overview;
 $('[data-page="chat"]').onclick = () => {
   const previous = history.find(q => !isReplay(q));
   if (previous) ask(previous);
@@ -206,11 +200,28 @@ document.addEventListener("keydown", e => {
   if (e.key === "Escape") document.body.classList.remove("opened");
 });
 
+async function readStatus() {
+  const response = await fetch("/api/status");
+  if (!response.ok) throw Error();
+  status = await response.json();
+  const day = $("#day"), selected = day.value;
+  day.replaceChildren(new Option("自动识别日期", ""));
+  for (const d of [...status.dates].reverse()) day.add(new Option(d, d));
+  if (status.dates.includes(selected)) day.value = selected;
+  inputState();
+}
+async function refreshStatus() {
+  try {
+    await readStatus();
+    if (page === "data") dashboard(status, chooseDate, refreshStatus);
+    else if (page === "chat" && !current) emptyView(status);
+  } catch {
+    toast("新闻库状态刷新失败，请稍后重试。");
+  }
+}
 async function boot() {
   try {
-    const response = await fetch("/api/status");
-    if (!response.ok) throw Error();
-    status = await response.json();
+    await readStatus();
     $("#connection").textContent = "服务正常";
     $("#connection").className = "connected";
     $("#dataset span").textContent = status.synthetic ? "合成演示库" : "本地新闻库";
@@ -219,7 +230,7 @@ async function boot() {
       $("#connection").textContent = "已启用外部模型";
       $("#notice").textContent = "开放问题和召回原文会发送到已配置的外部模型。内容不构成投资建议。";
     }
-    for (const d of [...status.dates].reverse()) $("#day").append(new Option(d, d));
+    if (!status.synthetic) startSync(refreshStatus);
     if (status.synthetic) ask(examples[0][1]);
     else fresh();
   } catch {

@@ -66,7 +66,7 @@ function showSources(result, status) {
       el("p", "", event.source + " · " + timestamp(event.published_at) + " 公布（UTC+8）"),
       el("p", "", start.slice(11,16) + " 和 " + end.slice(11,16) + " 两个分钟收盘价，不代表窗口内的完整走势。")));
   } else if (!result) {
-    box.append(el("p", "muted", "最近同步日  " + status.dates.at(-1)));
+    box.append(el("p", "muted", status.dates.length ? "最近同步日  " + status.dates.at(-1) : "暂无新闻，请先查看数据概览。"));
   }
 }
 

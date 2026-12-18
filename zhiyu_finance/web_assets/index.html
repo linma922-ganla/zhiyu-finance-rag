@@ -21,6 +21,7 @@
     <div class="history-title">最近提问<button id="clear" aria-label="清空提问记录" title="清空提问记录" data-icon="trash"></button></div>
     <div id="history"></div>
     <footer>
+      <button id="sync-settings" data-icon="redo" hidden>同步设置</button>
       <button id="help" data-icon="help">使用说明</button>
       <a data-icon="github" href="https://github.com/linma922-ganla/zhiyu-finance-rag" target="_blank" rel="noopener noreferrer">GitHub 仓库<span data-icon="external"></span></a>
     </footer>
@@ -34,6 +35,7 @@
       <div class="spacer"></div>
       <span id="connection">连接中</span>
       <button id="dataset" data-icon="database"><span>数据源</span><i data-icon="down"></i></button>
+      <progress id="sync-progress" class="sync-bar" aria-label="金十数据同步中" hidden></progress>
     </header>
     <main>
       <div id="reading">

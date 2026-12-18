@@ -1,8 +1,10 @@
 """HTTP contract and privacy boundaries. Optional extra: pip install '.[web]'."""
 from importlib.util import find_spec
 import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Event
 import unittest
 from unittest.mock import patch
 
@@ -110,3 +112,73 @@ class WebTests(unittest.TestCase):
                 resp = client.get("/healthz")
                 self.assertEqual(resp.status_code, 503)
                 self.assertNotIn(tmp, resp.text)
+
+@unittest.skipUnless(find_spec("fastapi"), "需要可选的 web 依赖")
+class SyncRoutesTests(unittest.TestCase):
+    headers = {"origin": "http://127.0.0.1:8000", "x-zhiyu-client": "workbench"}
+
+    def setUp(self):
+        self.path = Path(self.enterContext(TemporaryDirectory())) / "news.sqlite3"
+        self.enterContext(patch.dict(os.environ, ZHIYU_WEB_BIND="127.0.0.1", ZHIYU_WEB_SYNC="1",
+                                     JIN10_MCP_TOKEN=""))
+        self.enterContext(patch("zhiyu_finance.credentials.STATE_DIR", self.path.parent))
+        self.enterContext(patch("zhiyu_finance.credentials.has_token", return_value=True))
+        self.enterContext(patch("zhiyu_finance.web_sync.WINDOWS", True))
+
+    def client(self, mode="snapshot", host="127.0.0.1"):
+        return self.enterContext(TestClient(create_app(mode, self.path),
+                                 base_url=self.headers["origin"], client=(host, 55555)))
+
+    def test_disabled_in_demo_read_only_and_network_deployments(self):
+        demo = self.client("demo")
+        with patch.dict(os.environ, ZHIYU_WEB_SYNC="0"):
+            readonly = self.client()
+        with patch.dict(os.environ, ZHIYU_WEB_BIND="0.0.0.0"):
+            public = self.client()
+        for client in [demo, readonly, public]:
+            self.assertEqual(client.get("/api/sync").json(), {"enabled": False})
+            self.assertEqual(client.post("/api/sync", headers=self.headers, json={"days": 1}).status_code, 403)
+
+    def test_reject_remote_and_cross_origin(self):
+        client = self.client()
+        with patch("zhiyu_finance.web.WebSync.sync") as sync:
+            for headers in [{}, {"origin": self.headers["origin"]},
+                            dict(self.headers, origin="https://evil.invalid"),
+                            dict(self.headers, **{"sec-fetch-site": "cross-site"})]:
+                self.assertEqual(client.post("/api/sync", headers=headers, json={"days": 1}).status_code, 403)
+            remote = self.client(host="192.0.2.1")
+            self.assertEqual(remote.post("/api/sync", headers=self.headers, json={"days": 1}).status_code, 403)
+            sync.assert_not_called()
+
+    def test_token_redaction_and_validated_settings(self):
+        client = self.client()
+        secret = "synthetic-token-1234567890"
+        self.assertEqual(client.get("/api/status").json()["dates"], [])
+        self.assertTrue(client.get("/api/sync", headers=self.headers).json()["enabled"])
+        with patch("zhiyu_finance.credentials.save_token") as save, patch(
+                "zhiyu_finance.jin10_ingest.verify_token") as verify:
+            for suffix, body in [("/token", {"token": secret, "extra": 1}), ("", {"days": True}),
+                                 ("/settings", {"auto": True, "interval": 3})]:
+                bad = client.post("/api/sync"+suffix, headers=self.headers, json=body)
+                self.assertEqual(bad.status_code, 422)
+                self.assertNotIn(secret, bad.text)
+            token = client.post("/api/sync/token", headers=self.headers, json={"token": secret})
+            self.assertEqual(token.status_code, 200)
+            self.assertNotIn(secret, token.text)
+            self.assertEqual(token.headers["cache-control"], "no-store")
+            verify.assert_called_once_with(secret, direct=True)
+            save.assert_called_once_with(secret)
+        settings = client.post("/api/sync/settings", headers=self.headers, json={"auto": False, "interval": 30})
+        self.assertEqual(settings.json()["interval"], 30)
+        called = Event()
+
+        def fake_sync(path, *, days, direct):
+            called.set()
+            return {"articles": 5, "days_marked": 3}
+
+        with patch("zhiyu_finance.jin10_ingest.sync", side_effect=fake_sync) as run:
+            resp = client.post("/api/sync", headers=self.headers, json={"days": 3})
+            self.assertEqual(resp.status_code, 202)
+            self.assertTrue(resp.json()["running"])
+            self.assertTrue(called.wait(3))
+            run.assert_called_once_with(self.path.resolve(), days=3, direct=True)

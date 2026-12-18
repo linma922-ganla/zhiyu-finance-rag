@@ -22,7 +22,8 @@ import re
 import sqlite3
 import sys
 from tempfile import NamedTemporaryFile
-from time import sleep
+from time import sleep, monotonic
+from threading import Lock
 from urllib.parse import urlsplit
 
 import httpx
@@ -46,7 +47,23 @@ class Jin10AuthError(SyncError):
     pass
 
 
-class Jin10ReadTimeout(SyncError):
+class Jin10ConnectError(SyncError):
+    pass
+
+
+class Jin10ProxyError(SyncError):
+    pass
+
+
+class Jin10RateLimitError(SyncError):
+    pass
+
+
+class Jin10ReadError(SyncError):
+    pass
+
+
+class Jin10ReadTimeout(Jin10ReadError):
     pass
 
 
@@ -78,12 +95,16 @@ class Jin10:
         for attempt in range(3):
             try:
                 return self.send(method, params, notification=notification)
+            except httpx.ProxyError:
+                raise Jin10ProxyError("金十代理连接失败，请检查代理设置。") from None
             except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
                 if attempt == 2:
-                    raise SyncError(f"{description} 连接失败（{type(exc).__name__}，已重试）。") from None
-                sleep(attempt + 1)
+                    raise Jin10ConnectError(f"{description} 连接失败（{type(exc).__name__}，已重试）。") from None
+                sleep(2 ** attempt)
             except httpx.ReadTimeout:
                 raise Jin10ReadTimeout(f"{description} 等待金十响应超时。") from None
+            except (httpx.ReadError, httpx.RemoteProtocolError):
+                raise Jin10ReadError(f"{description} 连接中断。") from None
             except (httpx.WriteTimeout, httpx.PoolTimeout):
                 raise SyncError(f"{description} 发送请求或等待连接超时，请稍后重试。") from None
 
@@ -97,7 +118,7 @@ class Jin10:
             if status in (401, 403):
                 raise Jin10AuthError(AUTH_MESSAGE)
             if status == 429:
-                raise SyncError("金十接口限流或额度不足，本次同步没有提交。")
+                raise Jin10RateLimitError("金十接口限流或额度不足，本次同步没有提交。")
             if not 200 <= status < 300:
                 raise SyncError(f"{method} 返回 HTTP {status}。")
             session = response.headers.get("MCP-Session-Id")
@@ -166,6 +187,8 @@ class Jin10:
         body = result.get("structuredContent")
         if isinstance(body, dict) and str(body.get("status")) in ("401", "403"):
             raise Jin10AuthError(AUTH_MESSAGE)
+        if isinstance(body, dict) and str(body.get("status")) == "429":
+            raise Jin10RateLimitError("金十接口限流或额度不足。")
         if result.get("isError"):
             raise SyncError(f"{name} 调用失败，请核对权限和调用额度。")
         if not isinstance(body, dict):
@@ -222,14 +245,30 @@ def normalize(item: dict, feed: str) -> dict:
     }
 
 
-def collect(jin: Jin10, feed: str, schema: dict, first: date, last: date, max_pages: int) -> tuple[list[dict], int, str]:
+# One bounded process-local resume slot. Never serialize news, cursors or tokens.
+_resume_lock = Lock()
+_resume = {}
+
+
+def collect(jin: Jin10, feed: str, schema: dict, first: date, last: date, max_pages: int, checkpoint=None) -> tuple[list[dict], int, str]:
     name = FEEDS[feed]
     lower = datetime.combine(first, time.min, MARKET_TZ)
     upper = datetime.combine(last + timedelta(days=1), time.min, MARKET_TZ)
-    found, seen = {}, set()
-    cursor, previous = None, None
-    for count in range(1, max_pages + 1):
-        page = jin.page(name, schema, cursor)
+    saved = checkpoint.pop(feed, None) if checkpoint is not None else None
+    found, seen, cursor, previous, start = saved or ({}, set(), None, None, 1)
+    for count in range(start, max_pages + 1):
+        try:
+            page = jin.page(name, schema, cursor)
+        except (Jin10ConnectError, Jin10ReadError):
+            if checkpoint is not None and cursor:
+                checkpoint[feed] = found, seen, cursor, previous, count
+            raise
+        except SyncError as exc:
+            # Expired continuation cursor: restart only this feed, once.
+            if saved and type(exc) is SyncError:
+                return collect(jin, feed, schema, first, last, max_pages, checkpoint)
+            raise
+        saved = None
         for item in page["items"]:
             row = normalize(item, feed)
             stamp = datetime.fromisoformat(row["published_at"])
@@ -317,7 +356,7 @@ def earliest_covered(rows_by_feed: dict[str, list[dict]], stops: dict[str, str],
     return start if start <= last else None
 
 
-def verify_token(token: str, *, direct: bool = False) -> str:
+def verify_token(token: str, *, direct: bool = True) -> str:
     """Handshake, list tools and read one page per feed; return a short report.
 
     Raises :class:`SyncError` with a reason the GUI can show as-is — none of the
@@ -326,7 +365,7 @@ def verify_token(token: str, *, direct: bool = False) -> str:
     token = (token or "").strip()
     if not token:
         raise SyncError("没有填写 Token。")
-    with httpx.Client(timeout=httpx.Timeout(20, connect=8), follow_redirects=False,
+    with httpx.Client(timeout=httpx.Timeout(90, connect=20), follow_redirects=False,
                       trust_env=not direct) as client:
         jin = Jin10(token, client)
         jin.connect()
@@ -477,7 +516,7 @@ def needs_sync(db: Path) -> bool:
 
 
 def sync(db: Path, *, days: int | None = None, day: date | None = None,
-         max_pages: int = 100, direct: bool = False) -> dict:
+         max_pages: int = 100, direct: bool = True) -> dict:
     """Run one sync and return the report the CLI prints as JSON.
 
     ``days`` re-reads the last N days ending today, ``day`` re-reads exactly one
@@ -505,7 +544,7 @@ def sync(db: Path, *, days: int | None = None, day: date | None = None,
     if not token:
         raise SyncError("尚未配置金十 Token。请在界面「同步 → 金十授权设置」中填写，"
                         "或设置环境变量 JIN10_MCP_TOKEN。")
-    with httpx.Client(timeout=httpx.Timeout(30, connect=10), follow_redirects=False,
+    with httpx.Client(timeout=httpx.Timeout(90, connect=20), follow_redirects=False,
                       trust_env=not direct) as client:
         jin = Jin10(token, client)
         jin.connect()
@@ -514,8 +553,21 @@ def sync(db: Path, *, days: int | None = None, day: date | None = None,
         if missing:
             raise SyncError("当前账号缺少接口：" + ", ".join(sorted(missing)))
         rows, stops, report, per_feed = [], {}, {}, {}
+        key = (db.resolve(), first, last, max_pages, sha256(token.encode()).digest())
+        with _resume_lock:
+            snapshot = _resume.pop(key, None)
+            _resume.clear()
+        started, checkpoint = snapshot if snapshot and monotonic() - snapshot[0] < 600 else (monotonic(), {})
         for feed, name in FEEDS.items():
-            items, pages, stop = collect(jin, feed, schemas[name], first, last, max_pages)
+            try:
+                completed = checkpoint.get(("done", feed))
+                items, pages, stop = completed or collect(jin, feed, schemas[name], first, last, max_pages, checkpoint)
+            except (Jin10ConnectError, Jin10ReadError):
+                with _resume_lock:
+                    _resume.clear()
+                    _resume[key] = started, checkpoint
+                raise
+            checkpoint[("done", feed)] = items, pages, stop
             rows.extend(items)
             per_feed[feed] = items
             stops[feed] = stop
@@ -564,7 +616,9 @@ def main() -> int:
                         help="同步最近 N 天（含今天），例如 --days 7；与 --date 互斥")
     parser.add_argument("--db", type=Path, default=DEFAULT_DB)
     parser.add_argument("--max-pages", type=int, default=100)
-    parser.add_argument("--direct", action="store_true", help="Connect directly without the environment proxy")
+    network = parser.add_mutually_exclusive_group()
+    network.add_argument("--direct", action="store_true", default=True, help="直连（默认）")
+    network.add_argument("--proxy", dest="direct", action="store_false", help="使用系统代理")
     args = parser.parse_args()
     today = datetime.now(MARKET_TZ).date()
     if args.date is not None and args.days is not None:
@@ -587,7 +641,7 @@ def main() -> int:
             if not token:
                 raise SyncError("尚未配置金十 Token。请在界面「同步 → 金十授权设置」中填写，"
                                 "或设置环境变量 JIN10_MCP_TOKEN。")
-            with httpx.Client(timeout=httpx.Timeout(30, connect=10), follow_redirects=False,
+            with httpx.Client(timeout=httpx.Timeout(90, connect=20), follow_redirects=False,
                               trust_env=not args.direct) as client:
                 jin = Jin10(token, client)
                 jin.connect()

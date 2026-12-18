@@ -191,5 +191,33 @@ class FormatTest(unittest.TestCase):
         self.assertTrue(text.endswith("索引已更新。"))
 
 
+class ResumeTest(unittest.TestCase):
+    def test_resume_keeps_first_page_and_continues_cursor(self):
+        from unittest.mock import Mock
+        api = Mock()
+        first = {"items": [{"id": "1", "time": "2026-11-30T10:00:00+08:00", "content": "A"}],
+                 "has_more": True, "next_cursor": "next"}
+        final = {"items": [{"id": "2", "time": "2026-11-30T09:00:00+08:00", "content": "B"}],
+                 "has_more": False}
+        api.page.side_effect = [first, ingest.Jin10ReadTimeout(), final]
+        state = {}
+        day = date(2026, 11, 30)
+        with self.assertRaises(ingest.Jin10ReadTimeout):
+            ingest.collect(api, "flash", {}, day, day, 10, state)
+        items, count, stop = ingest.collect(api, "flash", {}, day, day, 10, state)
+        self.assertEqual([i["text"] for i in items], ["A", "B"])
+        self.assertEqual((count, stop), (2, "server_end"))
+        self.assertEqual([c.args[-1] for c in api.page.call_args_list], [None, "next", "next"])
+
+    def test_connection_backoff_and_redaction(self):
+        from unittest.mock import Mock, patch, call
+        api = ingest.Jin10("fake", Mock())
+        with patch.object(api, "send", side_effect=ingest.httpx.ConnectTimeout("secret")), patch.object(ingest, "sleep") as delay:
+            with self.assertRaises(ingest.Jin10ConnectError) as exc:
+                api.request("initialize", {})
+            self.assertNotIn("secret", str(exc.exception))
+            self.assertEqual(delay.call_args_list, [call(1), call(2)])
+
+
 if __name__ == "__main__":
     unittest.main()

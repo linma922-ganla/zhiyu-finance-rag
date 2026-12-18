@@ -8,11 +8,11 @@ from threading import Lock
 from time import perf_counter
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, StrictBool, field_validator
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -23,6 +23,52 @@ from .finance_rag import EmptyCorpusError, FinanceRag, MAX_QUESTION_CHARS
 from .generator import LocalModelError
 from .releases import ReleaseComparison
 from .snapshot import SnapshotRag, temporary_demo
+from .web_sync import WebSync, WebSyncError
+
+
+class TokenChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    token: SecretStr = Field(min_length=1, max_length=4096)
+
+
+class AutoSync(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    auto: StrictBool
+    interval: Literal[15, 30, 60, 180]
+    direct: StrictBool | None = None
+
+
+class ManualSync(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    days: int = Field(strict=True)
+
+    @field_validator("days")
+    @classmethod
+    def window(cls, value):
+        if value not in (1, 3, 7):
+            raise ValueError("invalid sync window")
+        return value
+
+
+class SyncStatus(BaseModel):
+    # Explicit response allowlist. Never serialize credential metadata or paths.
+    enabled: Literal[True] = True
+    configured: bool
+    can_save: bool
+    token_source: Literal["env", "stored", "none"]
+    auto: bool
+    interval: int
+    direct: bool
+    retry_at: str | None
+    running: bool
+    verifying: bool
+    last_sync: str | None
+    message: str
+    result: Literal["idle", "success", "partial", "error"]
+
+
+class DisabledSync(BaseModel):
+    enabled: Literal[False]
 
 
 class Question(BaseModel):
@@ -97,9 +143,14 @@ class Service:
         else:
             self.rag = SnapshotRag(path, demo=mode == "demo", completion=self.endpoint)
 
-    def status(self):
+    def status(self, *, allow_empty=False):
         with self.lock:
-            stats = SnapshotRag(self.rag.source).refresh()
+            try:
+                stats = SnapshotRag(self.rag.source).refresh()
+            except EmptyCorpusError:
+                if not allow_empty:
+                    raise
+                stats = {"articles": 0, "dates": []}
             return {"mode": self.mode, "remote_model": bool(self.endpoint and self.endpoint.remote),
                     "synthetic": self.rag.demo, "articles": stats["articles"],
                     "dates": stats["dates"], "timezone": "UTC+8", "max_question_chars": MAX_QUESTION_CHARS}
@@ -135,11 +186,22 @@ def create_app(mode: str | None = None, source: Path | None = None) -> FastAPI:
     if mode not in {"demo", "snapshot", "local", "compatible"}:
         raise ValueError("ZHIYU_WEB_MODE 仅支持 demo、snapshot、local、compatible")
 
+    # Imported snapshots and public/demo deployments stay read-only by default.
+    managed = (mode != "demo" and os.getenv("ZHIYU_WEB_SYNC") == "1"
+               and os.getenv("ZHIYU_WEB_BIND", "127.0.0.1") in {"127.0.0.1", "::1"})
+
     @asynccontextmanager
     async def lifespan(app):
         with (temporary_demo() if mode == "demo" else nullcontext(source or SOURCE_DB)) as path:
             app.state.service = Service(mode, path)
-            yield
+            sync = app.state.sync = WebSync(path) if managed else None
+            try:
+                if sync:
+                    sync.start()
+                yield
+            finally:
+                if sync:
+                    await run_in_threadpool(sync.close)
 
     app = FastAPI(title="知域金融问答", lifespan=lifespan, docs_url=None, redoc_url=None)
     hosts = os.getenv("ZHIYU_WEB_HOSTS", "localhost,127.0.0.1,[::1]").split(",")
@@ -156,8 +218,14 @@ def create_app(mode: str | None = None, source: Path | None = None) -> FastAPI:
         response.headers["Referrer-Policy"] = "no-referrer"
         return response
 
+    @app.exception_handler(WebSyncError)
+    async def sync_error(request, exc):
+        return JSONResponse({"detail": str(exc)}, status_code=exc.status_code)
+
     @app.exception_handler(RequestValidationError)
     async def invalid_question(request, exc):
+        if request.url.path.startswith("/api/sync"):
+            return JSONResponse({"detail": "请检查金十授权或同步参数。"}, status_code=422)
         return JSONResponse({"detail": f"请输入 1–{MAX_QUESTION_CHARS} 个字符的问题。"}, status_code=422)
 
     assets = Path(__file__).with_name("web_assets")
@@ -178,9 +246,43 @@ def create_app(mode: str | None = None, source: Path | None = None) -> FastAPI:
     @app.get("/api/status")
     def status():
         try:
-            return app.state.service.status()
+            return app.state.service.status(allow_empty=managed)
         except UNAVAILABLE:
             raise HTTPException(503, FAILURE) from None
+
+    def manager(request: Request) -> WebSync:
+        # Limit credential changes to the loopback workbench, even if the operator
+        # widened TrustedHost for a read-only proxy. Never trust forwarded origins.
+        h = request.headers
+        if (not app.state.sync or not request.client
+                or request.client.host not in {"127.0.0.1", "::1"}
+                or request.url.hostname not in {"127.0.0.1", "localhost", "::1"}
+                or h.get("x-zhiyu-client") != "workbench"
+                or h.get("sec-fetch-site", "same-origin") != "same-origin"
+                or (request.method == "POST" and (
+                    h.get("origin") != f"{request.url.scheme}://{request.url.netloc}"
+                    or h.get("content-type", "").split(";")[0].strip().lower() != "application/json"
+                ))):
+            raise HTTPException(403, "仅支持在本机工作台管理金十同步。")
+        return app.state.sync
+
+    @app.get("/api/sync", response_model=SyncStatus | DisabledSync)
+    def sync_status(request: Request):
+        if not managed:
+            return {"enabled": False}
+        return manager(request).status()
+
+    @app.post("/api/sync/token", response_model=SyncStatus)
+    def token(request: Request, body: TokenChange):
+        return manager(request).save_token(body.token.get_secret_value())
+
+    @app.post("/api/sync/settings", response_model=SyncStatus)
+    def configure_sync(request: Request, body: AutoSync):
+        return manager(request).configure(body.auto, body.interval, body.direct)
+
+    @app.post("/api/sync", status_code=202, response_model=SyncStatus)
+    def manual_sync(request: Request, body: ManualSync):
+        return manager(request).sync(body.days)
 
     @app.post("/api/ask", response_model=Answer)
     def ask(body: Question):
@@ -211,7 +313,8 @@ def create_app(mode: str | None = None, source: Path | None = None) -> FastAPI:
 def main():
     import uvicorn
 
-    uvicorn.run(create_app(), host=os.getenv("ZHIYU_WEB_BIND", "127.0.0.1"), port=8000)
+    uvicorn.run(create_app(), host=os.getenv("ZHIYU_WEB_BIND", "127.0.0.1"), port=8000,
+                proxy_headers=not (os.getenv("ZHIYU_WEB_SYNC") == "1"))
 
 
 if __name__ == "__main__":
