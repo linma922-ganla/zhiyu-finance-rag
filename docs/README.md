@@ -97,6 +97,8 @@ zhiyu-web
 - 在「评测中心」查看 [96 题回归结果](../tests/finance_zh/README.md)。选中「基线错、本版对」，搜索 F024，展开美油和布油被混淆的原始案例。
 - 问「布伦特原油日内最低价是多少？」这里有收盘价，却没有日内最低价。系统会指出缺少哪项证据。
 
+**用自己的新闻和模型**　从 GitHub 克隆后，在仓库根目录运行 `python -m zhiyu_finance.web_setup`，Windows 也可运行 `scripts\start_web.bat`。选择快照、默认 Qwen + MiniLM、自备模型目录或兼容 API。本地推理需先安装 `python -m pip install -e ".[web,local-models]"`。仅确认后下载权重。[首次启动和自检](web.md#首次启动向导)
+
 [运行模式与 FastAPI](web.md) · [导入个人 CSV 或 JSONL](import.md) · [结构化事实核验](fact-verification.md) · [软件包发布](releasing.md)
 
 ## 知乎实践笔记
@@ -206,7 +208,7 @@ flowchart TD
 
 ### 为什么先核对日期覆盖
 
-翻页测试时，请求近 7 天也可能只取得其中几天。现在只将快讯和资讯两路都能证明覆盖的日期写入 `sync_days`。明确日期没有同步记录时，问答说明缺口并给出最近同步日，当天已有的内容按同步时刻标注为快照。合成库的 4 个目标日期只有 3 个可检索，缺口在演示中触发了拒答。覆盖检查对整体准确率的影响未做对照，仅经验判断。 [同步实现](../zhiyu_finance/jin10_ingest.py) · [覆盖产物](../tests/ingestion/results/freshness.json)
+翻页测试时，请求近 7 天也可能只取得其中几天。现在 `sync_days` 保留可查询日期，`jin10_spans` 记录两路实际扫描区间，只有两路共同覆盖全天才计作完整。明确日期没有同步记录时，问答说明缺口并给出最近同步日，当天已有的内容按同步时刻标注为快照。合成库的 4 个目标日期只有 3 个可检索，缺口在演示中触发了拒答。覆盖检查对整体准确率的影响未做对照，仅经验判断。 [同步实现](../zhiyu_finance/jin10_ingest.py) · [覆盖产物](../tests/ingestion/results/freshness.json)
 
 ### 为什么生成后还要审核
 
@@ -217,6 +219,8 @@ flowchart TD
 先用 Pydantic 校验问题提到的月份、品种和时间窗口，再由 LangGraph 确认公布时点、并行查分钟线和快讯。在线行情超时或缺窗口端点时，只补查对应品种一次。合成快照重放核到了黄金和美元指数的起止行情，纳指期货缺端点，单独标为证据不足。已有在线检查因日历缺少匹配的已公布事件而提前结束。并行和补查对延迟及成功率的影响未做对照。 [任务与快照定义](../zhiyu_finance/cpi_review.py) · [工作流](../zhiyu_finance/cpi_workflow.py) · [采集与重放记录](../tests/README.md#cpi-事件采集与重放)
 
 ## 待优化清单
+
+- [ ] [金十直连同步偶发读取超时 #9](https://github.com/linma922-ganla/zhiyu-finance-rag/issues/9)　定位出错阶段，验证近 7 天覆盖和断点续传。已有系统代理时可切换后重试，详见[同步排查](web.md#本机金十同步)。
 
 默认排序在已建好索引的 13 条合成库上，用本机 MiniLM、Qwen 1.5B 和 RTX 4070 Laptop GPU 测得生成式首问 9.86 秒。首问含模型首次加载，预热后单并发测了 20 次，P95 为 1.16 秒。以下收益均未做对照，仅经验判断。 [性能产物](../tests/performance/results/legacy.json) · [测量口径](../tests/README.md#证据数据覆盖与响应速度)
 
@@ -383,7 +387,7 @@ python -m unittest -v tests.cpi_workflow.test_workflow
 
 1. 运行 `python -m zhiyu_finance` 打开正式库。首次配置也可以从右上角的「同步 → 金十授权设置」打开。
 2. 申请自己的金十 MCP Token，填入界面并点「测试并保存」。验证成功后，Windows 使用 DPAPI 加密保存。 [金十 MCP 平台](https://mcp.jin10.com/app)
-3. 保存后程序请求近 7 天的数据并更新索引。界面会显示实际覆盖日期，右上角也可手动更新 1 日或近 7 日。
+3. 保存后程序首次扫描可用历史并更新索引，之后按两路各自的进度补拉。界面会显示实际覆盖日期，右上角也可手动更新 1 日、近 3 日或近 7 日。
 
 ```bash
 python -m zhiyu_finance --ingest probe
@@ -398,7 +402,7 @@ python -m zhiyu_finance --ingest sync --days 7
 | `ZHIYU_EMBED_DIR` / `ZHIYU_GEN_DIR` | `models/multilingual-minilm` / `models/qwen-05b` |
 | `ZHIYU_GLOSSARY` | `data/fincuge_wordfreq/维基金融词典Top500.json` |
 | `ZHIYU_GEN_DEVICE` | 自动选择设备，可手动设为 `cpu` |
-| `ZHIYU_AUTO_SYNC_DAYS` | 默认 7。设为 0 可关闭桌面启动时的自动补同步。 |
+| `ZHIYU_AUTO_SYNC_DAYS` | 兼容旧配置，正数启用桌面启动增量同步，0 关闭。 |
 
 配置模板随项目提供。 [环境变量模板](../config/.env.example)
 
@@ -441,6 +445,7 @@ LICENSES/       许可证与第三方内容归属
 
 ## 贡献者
 
+- [@suirindo](https://github.com/suirindo) 修复了[季度查询中的「本年」「本季」识别](https://github.com/linma922-ganla/zhiyu-finance-rag/pull/7)。
 - [@leolin6657](https://github.com/leolin6657) 贡献了 [96 道中文金融问答评测](../tests/finance_zh/README.md)、逐题实测记录和离线报告。
 - [@ano543](https://github.com/ano543) 提交了[只读模式下产量问句误拒答的修复方案和回归测试](https://github.com/linma922-ganla/zhiyu-finance-rag/pull/5)，并补充了[美油和布油收盘价的口语评测题](https://github.com/linma922-ganla/zhiyu-finance-rag/pull/6)。
 

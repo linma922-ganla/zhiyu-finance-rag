@@ -11,6 +11,7 @@ from decimal import Decimal
 from functools import cached_property
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import re
 import sqlite3
@@ -19,6 +20,7 @@ from unicodedata import normalize as normalize_unicode
 import numpy as np
 
 from .config import EMBED_DIR, INDEX_DB, MARKET_TZ, RERANK_MODE, RETRIEVAL_MODE, SOURCE_DB
+from . import sync_ledger
 from .facts import match_facts, supported_claims
 from .finance_chunks import SENTENCE_END, event_chunks, news_heading, numbered_events
 from .finance_news import (NEWS_TOPIC, canonical_news_query, collection_lookups, match_news_brief,
@@ -32,6 +34,24 @@ from .retrieval import BY_DATE, RRF_DEPTH, lexical_scores, ranked_candidates, re
 
 
 INDEX_VERSION = "minilm-v2-event-title"
+
+
+def embedding_version(directory: Path) -> str:
+    """Invalidate both title and body vectors on model/path changes without reading GBs."""
+    root = directory.resolve()
+    metadata = []
+    for path in sorted(root.rglob("*")):
+        relative = path.relative_to(root)
+        if any(part.startswith(".") for part in relative.parts):
+            continue
+        if path.suffix not in {".json", ".safetensors", ".bin", ".model", ".txt", ".py"}:
+            continue
+        stat = path.stat()
+        metadata.append((relative.as_posix(), stat.st_size, stat.st_mtime_ns))
+    fingerprint = sha256(json.dumps([str(root), metadata]).encode()).hexdigest()
+    return f"{INDEX_VERSION}:{fingerprint}"
+
+
 BODY_TOKENS, OVERLAP_TOKENS, TITLE_TOKENS = 90, 12, 30
 DEFAULT_DAYS, TOP_K = 7, 6
 MAX_QUESTION_CHARS = 512
@@ -174,6 +194,7 @@ class FinanceRag:
         self.source = source
         self.demo = demo
         self.index = index if index is not None else INDEX_DB
+        self._encoder_version = None
         self.days: list[str] = []
         self.partial_days: dict[str, str] = {}
         self.stats: dict | None = None
@@ -190,13 +211,19 @@ class FinanceRag:
             from sentence_transformers import SentenceTransformer
         except (ImportError, OSError, RuntimeError) as exc:
             raise LocalModelError(
-                "无法加载嵌入模型依赖，请检查当前 Python 环境及 config/requirements.txt。"
+                "无法加载嵌入模型依赖，请检查当前 Python 环境及 config/requirements-models.txt。"
             ) from exc
         try:
-            return SentenceTransformer(str(EMBED_DIR), local_files_only=True)
-        except (OSError, ValueError) as exc:
+            encoder = SentenceTransformer(str(EMBED_DIR.resolve()), local_files_only=True,
+                                          trust_remote_code=False, device=os.getenv("ZHIYU_EMBED_DEVICE") or None)
+            if not getattr(encoder.tokenizer, "is_fast", False):
+                raise LocalModelError("嵌入模型需要支持 offset_mapping 的快速分词器，请检查 ZHIYU_EMBED_DIR。")
+            return encoder
+        except LocalModelError:
+            raise
+        except (OSError, ValueError, RuntimeError, ImportError, TypeError, AttributeError, AssertionError) as exc:
             raise LocalModelError(
-                f"嵌入模型文件缺失或无法读取（{EMBED_DIR}）。请检查 ZHIYU_EMBED_DIR 和模型文件。"
+                f"嵌入模型文件缺失、不兼容或设备不可用（{EMBED_DIR}）。请检查 ZHIYU_EMBED_DIR 和 ZHIYU_EMBED_DEVICE。"
             ) from exc
 
     def refresh(self, force: bool = False) -> dict:
@@ -238,7 +265,10 @@ class FinanceRag:
                 record = source.execute("SELECT revision FROM corpus_revision WHERE id=1").fetchone()
                 if record:
                     revision = record[0]
-            version = INDEX_VERSION
+            version = embedding_version(EMBED_DIR)
+            if self._encoder_version is not None and self._encoder_version != version:
+                self.__dict__.pop("encoder", None)
+            self._encoder_version = version
             signature = [version, str(self.source.resolve()), n, [row[:2] for row in sync]]
             if revision is not None:
                 signature.append(revision)
@@ -265,7 +295,7 @@ class FinanceRag:
         days = []
         for (day,) in source.execute("""
             SELECT s.market_date FROM sync_days s
-            WHERE EXISTS (
+            WHERE s.flash_stop='interval_complete' OR EXISTS (
                 SELECT 1 FROM articles a WHERE a.market_date=s.market_date
                 AND (trim(a.title) <> '' OR trim(a.text) <> '')
             ) ORDER BY s.market_date
@@ -282,6 +312,8 @@ class FinanceRag:
 
     def coverage_notes(self, db: sqlite3.Connection, sync: list[list[str]], days: list[str]) -> dict[str, str]:
         notes = {}
+        proof = sync_ledger.evidence(db)
+        imports = {r[0] for r in db.execute("SELECT DISTINCT market_date FROM articles WHERE id LIKE 'local:%'")}
         earliest = {(row[0], row[1]): row[2] for row in db.execute("""
             SELECT s.recorded_at, a.feed, min(a.published_at)
             FROM articles a JOIN sync_days s ON s.market_date=a.market_date
@@ -289,6 +321,14 @@ class FinanceRag:
         """)}
         for day, recorded_at, flash_stop, news_stop in sync:
             if day not in days:
+                continue
+            if day in proof or flash_stop in ("interval_partial", "interval_complete"):
+                both = proof.get(day, {}).get("both", [])
+                if not sync_ledger.full(both):
+                    ranges = "、".join(f"{lo}–{hi}" for lo, hi in both) or "无可核实的双路区间"
+                    notes[day] = f"{day} 仅部分覆盖（{ranges}，UTC+8）。"
+                if day in imports:
+                    notes[day] = notes.get(day, "") + f"{day} 含个人导入记录。"
                 continue
             if "manual_import" in (flash_stop, news_stop):
                 notes[day] = f"{day} 来自个人导入，仅代表文件覆盖的记录。"
@@ -315,6 +355,10 @@ class FinanceRag:
             if missing:
                 note = f"{day} 的接口历史覆盖有限（{'、'.join(missing)}）。"
                 notes[day] = f"{notes[day]} {note}" if day in notes else note
+            if day in imports:
+                notes[day] = notes.get(day, "") + f"{day} 含个人导入记录。"
+            elif not self.demo and day not in notes:
+                notes[day] = f"{day} 仅有旧版同步记录，无法确认整日覆盖。"
         return notes
 
     def update_chunks(self, db: sqlite3.Connection, source: sqlite3.Connection, rebuild: bool) -> int:

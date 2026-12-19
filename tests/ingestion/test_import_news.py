@@ -32,13 +32,17 @@ class NewsImportTests(unittest.TestCase):
         self.assertEqual(SnapshotRag(self.out).answer("2028-12-31 WTI收盘价")["route"], "refusal")
 
     def test_csv_with_bom_quoted_comma_and_multiline_text(self):
-        source = self.root / "input.csv"
-        source.write_text('published_at,title,text\n2029-03-01T00:00:00+08:00,标题,"第一行,继续\n第二行"\n',
-                          encoding="utf-8-sig")
-        import_news(source, self.out)
-        with closing(sqlite3.connect(self.out)) as db:
-            text, = db.execute("SELECT text FROM articles").fetchone()
-            self.assertEqual(text, "第一行,继续\n第二行")
+        for label, newline in (("lf", "\n"), ("crlf", "\r\n")):
+            with self.subTest(line_ending=label):
+                source = self.root / f"{label}.csv"
+                target = self.root / f"{label}.db"
+                expected = "第一行,继续" + newline + "第二行"
+                source.write_text(f'published_at,title,text{newline}2029-03-01T00:00:00+08:00,标题,"{expected}"{newline}',
+                                  encoding="utf-8-sig", newline="")
+                import_news(source, target)
+                with closing(sqlite3.connect(target)) as db:
+                    text, = db.execute("SELECT text FROM articles").fetchone()
+                    self.assertEqual(text, expected)
 
     def test_bad_record_rolls_back_even_after_valid_data(self):
         for bad in [dict(self.item, published_at="2029-01-01"), dict(self.item, text=" "),

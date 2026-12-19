@@ -191,5 +191,98 @@ class FormatTest(unittest.TestCase):
         self.assertTrue(text.endswith("索引已更新。"))
 
 
+class ResumeTest(unittest.TestCase):
+    def test_sse_reply_consumes_end_of_stream_and_survives_late_disconnect(self):
+        for disconnect in (False, True):
+            ended = []
+
+            def events():
+                yield b'data: {"id":1,"result":{"ok":true}}\n\n'
+                ended.append(True)
+                if disconnect:
+                    raise ingest.httpx.ReadError("closed after reply")
+
+            def respond(request):
+                return ingest.httpx.Response(200, headers={"Content-Type": "text/event-stream"},
+                                             content=events())
+
+            with self.subTest(disconnect=disconnect), ingest.httpx.Client(
+                    transport=ingest.httpx.MockTransport(respond)) as client:
+                self.assertEqual(ingest.Jin10("fake", client).request("initialize", {}), {"ok": True})
+                self.assertEqual(ended, [True])
+
+    def test_long_sync_can_resume_after_ten_minutes_of_progress(self):
+        from unittest.mock import patch
+        day = date(2026, 11, 30)
+        first = {"items": [{"id": "1", "time": "2026-11-30T10:00:00+08:00"}],
+                 "has_more": True, "next_cursor": "next"}
+        end = {"items": [{"id": "2", "time": "2026-11-29T09:00:00+08:00"}],
+               "has_more": False}
+        with tempfile.TemporaryDirectory() as folder, \
+                patch.object(ingest, "load_token", return_value="fake"), \
+                patch.object(ingest, "Jin10") as factory, patch("zhiyu_finance.sync_checkpoint.time") as clock:
+            db = Path(folder) / "audit.sqlite3"
+            api = factory.return_value
+            api.tools.return_value = {"list_flash": {}, "list_news": {}}
+            clock.return_value = 0
+            def interrupt(*args):
+                if args[-1] is None:
+                    return first
+                clock.return_value = 720
+                raise ingest.Jin10ReadTimeout()
+            api.page.side_effect = interrupt
+            with self.assertRaises(ingest.Jin10ReadTimeout):
+                ingest.sync(db, day=day)
+            with closing(sqlite3.connect(db)) as connection:
+                self.assertEqual(connection.execute("SELECT count(*) FROM jin10_pending").fetchone()[0], 1)
+                self.assertEqual(connection.execute("SELECT count(*) FROM sync_days").fetchone()[0], 0)
+            clock.return_value = 780
+            api.page.side_effect = [end, end]
+            report = ingest.sync(db, day=day)
+            self.assertEqual([c.args[-1] for c in api.page.call_args_list], [None, "next", "next", None])
+            self.assertEqual((report["days_marked"], report["articles"]), (1, 1))
+
+    def test_page_limit_does_not_mark_a_truncated_window(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as folder, patch.object(ingest, "load_token", return_value="fake"), \
+                patch.object(ingest, "Jin10") as factory:
+            db = Path(folder) / "audit.sqlite3"
+            api = factory.return_value
+            api.tools.return_value = {"list_flash": {}, "list_news": {}}
+            api.page.return_value = {"items": [{"id": "1", "time": "2026-11-30T10:00:00+08:00"}],
+                                     "has_more": True, "next_cursor": "next"}
+            with self.assertRaisesRegex(ingest.SyncError, "分页上限"):
+                ingest.sync(db, day=date(2026, 11, 30), max_pages=1)
+            with closing(sqlite3.connect(db)) as connection:
+                for table in ("sync_days", "articles", "jin10_heads", "jin10_pending"):
+                    self.assertEqual(connection.execute(f"SELECT count(*) FROM {table}").fetchone()[0], 0)
+
+    def test_resume_keeps_first_page_and_continues_cursor(self):
+        from unittest.mock import Mock
+        api = Mock()
+        first = {"items": [{"id": "1", "time": "2026-11-30T10:00:00+08:00", "content": "A"}],
+                 "has_more": True, "next_cursor": "next"}
+        final = {"items": [{"id": "2", "time": "2026-11-30T09:00:00+08:00", "content": "B"}],
+                 "has_more": False}
+        api.page.side_effect = [first, ingest.Jin10ReadTimeout(), final]
+        state = {}
+        day = date(2026, 11, 30)
+        with self.assertRaises(ingest.Jin10ReadTimeout):
+            ingest.collect(api, "flash", {}, day, day, 10, state)
+        items, count, stop = ingest.collect(api, "flash", {}, day, day, 10, state)
+        self.assertEqual([i["text"] for i in items], ["A", "B"])
+        self.assertEqual((count, stop), (2, "server_end"))
+        self.assertEqual([c.args[-1] for c in api.page.call_args_list], [None, "next", "next"])
+
+    def test_connection_backoff_and_redaction(self):
+        from unittest.mock import Mock, patch, call
+        api = ingest.Jin10("fake", Mock())
+        with patch.object(api, "send", side_effect=ingest.httpx.ConnectTimeout("secret")), patch.object(ingest, "sleep") as delay:
+            with self.assertRaises(ingest.Jin10ConnectError) as exc:
+                api.request("initialize", {})
+            self.assertNotIn("secret", str(exc.exception))
+            self.assertEqual(delay.call_args_list, [call(1), call(2)])
+
+
 if __name__ == "__main__":
     unittest.main()

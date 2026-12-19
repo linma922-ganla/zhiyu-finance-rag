@@ -18,6 +18,7 @@ import argparse
 import json
 import sqlite3
 import sys
+from contextlib import closing
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
@@ -72,7 +73,7 @@ def build(anchor: date, out: Path, fixtures: Path = FIXTURES) -> dict:
     recorded_at = datetime.combine(anchor, time(9, 0), MARKET_TZ).isoformat(timespec="seconds")
     days = sorted({row["market_date"] for row in rows})
 
-    with sqlite3.connect(out) as db:
+    with closing(sqlite3.connect(out)) as db, db:
         db.executescript(SCHEMA)
         db.executemany(
             "INSERT INTO articles (id, feed, title, text, published_at, market_date, source_url)"

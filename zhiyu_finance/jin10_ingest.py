@@ -1,7 +1,7 @@
 """Synchronize licensed Jin10 MCP news into a local, source-linked RAG corpus.
 
     python -m zhiyu_finance.jin10_ingest probe                  # handshake + read one page per feed
-    python -m zhiyu_finance.jin10_ingest sync                   # top up from the last synced day to yesterday
+    python -m zhiyu_finance.jin10_ingest sync                   # automatic history scan or incremental top-up
     python -m zhiyu_finance.jin10_ingest sync --days 7          # re-read the last 7 days, today included
     python -m zhiyu_finance.jin10_ingest sync --date 2026-11-29 # re-read exactly one day
 
@@ -16,6 +16,7 @@ from contextlib import closing, contextmanager
 from datetime import date, datetime, time, timedelta, timezone
 from hashlib import sha256
 from html import unescape
+from itertools import chain
 import json
 from pathlib import Path
 import re
@@ -23,12 +24,15 @@ import sqlite3
 import sys
 from tempfile import NamedTemporaryFile
 from time import sleep
+from threading import Event, Thread
 from urllib.parse import urlsplit
 
 import httpx
 
-from .config import MARKET_TZ, SOURCE_DB as DEFAULT_DB
+from .config import DEMO_DB, MARKET_TZ, SOURCE_DB as DEFAULT_DB
 from .credentials import load_token
+from . import sync_ledger
+from .sync_checkpoint import Checkpoint
 
 
 ENDPOINT = "https://mcp.jin10.com/mcp"
@@ -46,8 +50,67 @@ class Jin10AuthError(SyncError):
     pass
 
 
-class Jin10ReadTimeout(SyncError):
+class Jin10ConnectError(SyncError):
     pass
+
+
+class Jin10ProxyError(SyncError):
+    pass
+
+
+class Jin10RateLimitError(SyncError):
+    pass
+
+
+class Jin10ReadError(SyncError):
+    pass
+
+
+class Jin10ReadTimeout(Jin10ReadError):
+    pass
+
+
+SSE_REPLY_SECONDS = 90
+SSE_DRAIN_SECONDS = 0.5
+MAX_RESPONSE_BYTES = 16 * 1024 * 1024
+
+
+def _sse(response, request_id):
+    """Allow normal EOF (and HTTP keep-alive), but bound idle and heartbeat streams."""
+    ready, done, cancel = Event(), Event(), Event()
+    result = []
+
+    def read():
+        data = []
+        try:
+            for line in chain(response.iter_lines(), ("",)):
+                if cancel.is_set() or getattr(response, "num_bytes_downloaded", 0) > MAX_RESPONSE_BYTES:
+                    break
+                if result:
+                    continue  # Consume the HTTP trailer to EOF for connection reuse.
+                if line.startswith("data:"):
+                    data.append(line[5:].lstrip(" "))
+                elif not line and data:
+                    message = json.loads("\n".join(data))
+                    data.clear()
+                    if isinstance(message, dict) and message.get("id") == request_id:
+                        result.append(message)
+                        ready.set()
+        except (httpx.HTTPError, OSError, ValueError, RuntimeError):
+            pass  # No transport details, response bodies or cursors in public errors.
+        finally:
+            done.set()
+            ready.set()
+
+    Thread(target=read, daemon=True, name="jin10-sse").start()
+    if not ready.wait(SSE_REPLY_SECONDS):
+        cancel.set()
+        raise Jin10ReadTimeout("等待金十事件流响应超时。")
+    if not result:
+        raise Jin10ReadError("金十事件流中断或未返回对应响应。")
+    if not done.wait(SSE_DRAIN_SECONDS):
+        cancel.set()  # The caller's stream context closes an open response.
+    return result[0]
 
 
 class Jin10:
@@ -78,12 +141,16 @@ class Jin10:
         for attempt in range(3):
             try:
                 return self.send(method, params, notification=notification)
+            except httpx.ProxyError:
+                raise Jin10ProxyError("金十代理连接失败，请检查代理设置。") from None
             except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
                 if attempt == 2:
-                    raise SyncError(f"{description} 连接失败（{type(exc).__name__}，已重试）。") from None
-                sleep(attempt + 1)
+                    raise Jin10ConnectError(f"{description} 连接失败（{type(exc).__name__}，已重试）。") from None
+                sleep(2 ** attempt)
             except httpx.ReadTimeout:
                 raise Jin10ReadTimeout(f"{description} 等待金十响应超时。") from None
+            except (httpx.ReadError, httpx.RemoteProtocolError, httpx.WriteError):
+                raise Jin10ReadError(f"{description} 连接中断。") from None
             except (httpx.WriteTimeout, httpx.PoolTimeout):
                 raise SyncError(f"{description} 发送请求或等待连接超时，请稍后重试。") from None
 
@@ -97,35 +164,38 @@ class Jin10:
             if status in (401, 403):
                 raise Jin10AuthError(AUTH_MESSAGE)
             if status == 429:
-                raise SyncError("金十接口限流或额度不足，本次同步没有提交。")
+                raise Jin10RateLimitError("金十接口限流或额度不足，本次同步没有提交。")
+            if status in (502, 503, 504):
+                raise Jin10ReadError("金十服务暂时不可用，请稍后重试。")
             if not 200 <= status < 300:
                 raise SyncError(f"{method} 返回 HTTP {status}。")
             session = response.headers.get("MCP-Session-Id")
             if session:
                 self.headers["MCP-Session-Id"] = session
+            content_type = response.headers.get("Content-Type", "").lower()
             if notification:
+                # Empty notifications end immediately. Do not drain arbitrary
+                # unbounded bodies from peers that respond with a stream.
+                if response.headers.get("content-length") == "0" or status == 204:
+                    response.read()
                 return {}
-            content_type = response.headers.get("Content-Type", "")
             if "text/event-stream" in content_type:
-                data = []
-                for line in response.iter_lines():
-                    if line.startswith("data:"):
-                        data.append(line[5:].lstrip(" "))
-                    elif not line and data:
-                        message = json.loads("\n".join(data))
-                        data.clear()
-                        if isinstance(message, dict) and message.get("id") == self.request_id:
-                            return self.result(method, message)
-                raise SyncError(f"{method} 的事件流未返回对应响应。")
+                return self.result(method, _sse(response, self.request_id))
             if "application/json" not in content_type:
                 raise SyncError(f"{method} 返回了非 MCP 内容。")
-            return self.result(method, json.loads(response.read()))
+            try:
+                message = json.loads(response.read())
+            except ValueError:
+                raise Jin10ReadError("金十返回的 JSON 不完整或无效。") from None
+            return self.result(method, message)
 
     def result(self, method: str, message: dict) -> dict:
         if not isinstance(message, dict) or message.get("id") != self.request_id:
             raise SyncError(f"{method} 响应 ID 不匹配。")
         if "error" in message:
             error = message["error"]
+            if isinstance(error, dict) and str(error.get("code")) == "429":
+                raise Jin10RateLimitError("金十接口限流或额度不足。")
             if isinstance(error, dict) and str(error.get("code")) in ("401", "403"):
                 raise Jin10AuthError(AUTH_MESSAGE)
             raise SyncError(f"{method} 返回 MCP 错误。")
@@ -166,6 +236,8 @@ class Jin10:
         body = result.get("structuredContent")
         if isinstance(body, dict) and str(body.get("status")) in ("401", "403"):
             raise Jin10AuthError(AUTH_MESSAGE)
+        if isinstance(body, dict) and str(body.get("status")) == "429":
+            raise Jin10RateLimitError("金十接口限流或额度不足。")
         if result.get("isError"):
             raise SyncError(f"{name} 调用失败，请核对权限和调用额度。")
         if not isinstance(body, dict):
@@ -185,11 +257,8 @@ def clean_text(value: str | None) -> str:
 def normalize(item: dict, feed: str) -> dict:
     if not isinstance(item, dict):
         raise SyncError(f"{feed} 条目并非对象。")
-    missing = {"time"} - item.keys()
-    if missing:
-        raise SyncError(
-            f"{feed} 条目缺少 {', '.join(sorted(missing))}，返回字段为 {', '.join(sorted(item))}。"
-        )
+    if "time" not in item:
+        raise SyncError(f"{feed} 条目缺少发布时间。")
     try:
         stamp = datetime.fromisoformat(item["time"])
         if stamp.utcoffset() is None:
@@ -222,32 +291,83 @@ def normalize(item: dict, feed: str) -> dict:
     }
 
 
-def collect(jin: Jin10, feed: str, schema: dict, first: date, last: date, max_pages: int) -> tuple[list[dict], int, str]:
+MAX_PAGES = 500
+OVERLAP = timedelta(minutes=5)
+
+
+class PageLimitError(SyncError):
+    pass
+
+
+def market_now():
+    return datetime.now(MARKET_TZ).replace(microsecond=0)
+
+
+def collect(jin: Jin10, feed: str, schema: dict, first: date | datetime | None, last: date,
+            max_pages: int, checkpoint=None, *, details=None) -> tuple[list[dict], int, str]:
+    """Scan newest first. A tied timestamp is not a safe early stopping point."""
     name = FEEDS[feed]
-    lower = datetime.combine(first, time.min, MARKET_TZ)
+    lower = datetime.combine(first, time.min, MARKET_TZ) if type(first) is date else first
     upper = datetime.combine(last + timedelta(days=1), time.min, MARKET_TZ)
-    found, seen = {}, set()
-    cursor, previous = None, None
-    for count in range(1, max_pages + 1):
-        page = jin.page(name, schema, cursor)
+    durable = isinstance(checkpoint, Checkpoint)
+    saved = (checkpoint.load(feed) if durable else
+             checkpoint.pop(feed, None) if checkpoint is not None else None)
+    cutoff = min(market_now(), upper) if details is not None else upper
+    found, seen, cursor, previous, start, cutoff, stop = saved or ({}, set(), None, None, 1, cutoff, None)
+    resumed = bool(saved)
+    count = start - 1
+    while not stop:
+        if count >= max_pages:
+            if durable:
+                checkpoint.discard(feed)
+            raise PageLimitError(f"{name} 达到分页上限，未提交本轮，请缩小范围或调高 --max-pages。")
+        try:
+            page = jin.page(name, schema, cursor)
+        except (Jin10ConnectError, Jin10ReadError, Jin10RateLimitError):
+            if checkpoint is not None and not durable and cursor:
+                checkpoint[feed] = found, seen, cursor, previous, count + 1, cutoff, None
+            raise
+        except SyncError as exc:
+            # Only an unusable continuation gets one fresh start, never retry a 429 or auth error.
+            if saved and cursor and type(exc) is SyncError:
+                if durable:
+                    checkpoint.discard(feed)
+                return collect(jin, feed, schema, first, last, max_pages, checkpoint, details=details)
+            raise
+        saved = None
+        count += 1
+        batch = []
         for item in page["items"]:
             row = normalize(item, feed)
             stamp = datetime.fromisoformat(row["published_at"])
             if previous is not None and stamp > previous:
                 raise SyncError(f"{name} 未按发布时间倒序返回，无法可靠确认日期覆盖。")
             previous = stamp
-            if lower <= stamp < upper:
+            if (lower is None or lower <= stamp) and stamp < upper and stamp <= cutoff:
                 found[row["id"]] = row
-        if previous is not None and previous < lower:
-            return list(found.values()), count, "reached_earlier_date"
+                batch.append(row)
+        cursor = None
         if not page["has_more"]:
-            return list(found.values()), count, "server_end"
-        # 官方文档的示例字段是 next_offset，部分客户端文档写作 next_cursor；两者都接受。
-        cursor = page.get("next_cursor") or page.get("next_offset")
-        if not isinstance(cursor, str) or not cursor or cursor in seen:
-            raise SyncError(f"{name} 缺少有效的下一页游标（next_offset / next_cursor）。")
-        seen.add(cursor)
-    raise SyncError(f"{name} 达到分页上限，尚未读完目标时间段。可用 --max-pages 调高上限。")
+            stop = "server_end"
+        elif lower is not None and previous is not None and previous < lower:
+            stop = "reached_earlier_date"
+        else:
+            cursor = page.get("next_cursor") or page.get("next_offset")
+            if not isinstance(cursor, str) or not cursor or cursor in seen:
+                raise SyncError(f"{name} 缺少有效的下一页游标（next_offset / next_cursor）。")
+            seen.add(cursor)
+        if durable:
+            checkpoint.save(feed, count, batch, previous.isoformat() if previous else None,
+                            cursor, cutoff.isoformat(), stop)
+    if details is not None:
+        since = max(previous, lower) if previous and lower else previous
+        if since is not None and since > cutoff:
+            since = None
+        limited = stop == "server_end" and (lower is None or since is None or since > lower)
+        details.update(items=len(found), pages=count, stop=stop, limited=limited, resumed=resumed,
+                       requested_from=lower.isoformat() if lower else None,
+                       start=since.isoformat() if since else None, end=cutoff.isoformat())
+    return list(found.values()), count, stop
 
 
 def prepare_db(db: sqlite3.Connection) -> None:
@@ -284,8 +404,7 @@ def resolve_range(today: date, days: int, explicit: date | None = None) -> tuple
 
     ``--date`` pins a single day. Otherwise the window ends today and spans
     ``days`` days, so ``--days 1`` means today and ``--days 7`` means today plus
-    the six days before it. The plain incremental path never calls this: it asks
-    :func:`start_date` where the previous run stopped.
+    the six days before it. Automatic scans use per-feed timestamps instead.
     """
     if explicit is not None:
         return explicit, explicit
@@ -300,8 +419,8 @@ def earliest_covered(rows_by_feed: dict[str, list[dict]], stops: dict[str, str],
 
     A feed that stopped with ``reached_earlier_date`` walked past the window, so
     it covers the whole thing. A feed that hit ``server_end`` only covers back to
-    its oldest returned record — the Jin10 feeds routinely run out of pages after
-    roughly two days, which is why a 7-day request may honestly cover only 3.
+    its oldest returned record — this legacy helper describes touched dates only,
+    never full-day proof. New scans use sync_ledger instead.
     """
     if not rows_by_feed:
         return None
@@ -317,7 +436,7 @@ def earliest_covered(rows_by_feed: dict[str, list[dict]], stops: dict[str, str],
     return start if start <= last else None
 
 
-def verify_token(token: str, *, direct: bool = False) -> str:
+def verify_token(token: str, *, direct: bool = True) -> str:
     """Handshake, list tools and read one page per feed; return a short report.
 
     Raises :class:`SyncError` with a reason the GUI can show as-is — none of the
@@ -326,7 +445,7 @@ def verify_token(token: str, *, direct: bool = False) -> str:
     token = (token or "").strip()
     if not token:
         raise SyncError("没有填写 Token。")
-    with httpx.Client(timeout=httpx.Timeout(20, connect=8), follow_redirects=False,
+    with httpx.Client(timeout=httpx.Timeout(90, connect=20), follow_redirects=False,
                       trust_env=not direct) as client:
         jin = Jin10(token, client)
         jin.connect()
@@ -361,13 +480,7 @@ def news_writer(path: Path, *, initialize: bool = False):
 
 def store_articles(path: Path, rows: list[dict], first: date, last: date, stops: dict,
                    covered_from: date | None) -> int:
-    """Store rows, and record as complete only the days the server really reached.
-
-    ``sync_days`` is what the indexer reads as "this day is done". Marking a day
-    the feed never scanned back to would make every later incremental run skip a
-    gap that was never filled, so the caller passes the earliest provable day and
-    ``None`` when nothing is provable. Returns the number of days marked complete.
-    """
+    """Legacy writer. Queryable dates here never certify intervals or advance automatic scans."""
     path.parent.mkdir(parents=True, exist_ok=True)
     start = covered_from
     marked = 0
@@ -390,15 +503,7 @@ def store_articles(path: Path, rows: list[dict], first: date, last: date, stops:
             marked = (last - start).days + 1
         if rows or marked:
             # The index must see same-second edits and edits with no new coverage day.
-            db.execute("""
-                CREATE TABLE IF NOT EXISTS corpus_revision (
-                    id INTEGER PRIMARY KEY CHECK (id = 1), revision INTEGER NOT NULL
-                )
-            """)
-            db.execute("""
-                INSERT INTO corpus_revision VALUES (1, 1)
-                ON CONFLICT(id) DO UPDATE SET revision=revision+1
-            """)
+            sync_ledger.revision(db)
     return marked
 
 
@@ -477,35 +582,29 @@ def needs_sync(db: Path) -> bool:
 
 
 def sync(db: Path, *, days: int | None = None, day: date | None = None,
-         max_pages: int = 100, direct: bool = False) -> dict:
-    """Run one sync and return the report the CLI prints as JSON.
-
-    ``days`` re-reads the last N days ending today, ``day`` re-reads exactly one
-    date, and neither means "top up from the last synced day through yesterday".
-    The GUI calls this directly so both front ends share one code path.
-    """
-    today = datetime.now(MARKET_TZ).date()
-    if days is not None:
+         max_pages: int = MAX_PAGES, direct: bool = True) -> dict:
+    """No window means automatic backfill/incremental. Explicit windows never skip an auto gap."""
+    if db.resolve() == DEMO_DB.resolve():
+        raise SyncError("演示库不支持金十同步。")
+    today = market_now().date()
+    if type(max_pages) is not int or max_pages < 1:
+        raise SyncError("每路分页上限必须是正整数。")
+    if days is not None and day is not None:
+        raise SyncError("不能同时指定日期和天数。")
+    automatic = days is None and day is None
+    first, last = None, today
+    if not automatic:
         try:
-            first, last = resolve_range(today, days)
-        except ValueError as exc:
-            raise SyncError(str(exc)) from None
-    elif day is not None:
-        if day > today:
+            first, last = resolve_range(today, days, day)
+        except (TypeError, ValueError, OverflowError):
+            raise SyncError("同步天数超出有效日期范围。") from None
+        if last > today:
             raise SyncError("不能同步未来日期。")
-        first = last = day
-    else:
-        last = today - timedelta(days=1)
-        first = start_date(db, last)
-    if first > last:
-        return {"from": first.isoformat(), "to": last.isoformat(), "covered_from": None,
-                "days_marked": 0, "articles": 0, "feeds": {}, "flash_text_files": 0,
-                "up_to_date": True}
     token = load_token()
     if not token:
-        raise SyncError("尚未配置金十 Token。请在界面「同步 → 金十授权设置」中填写，"
-                        "或设置环境变量 JIN10_MCP_TOKEN。")
-    with httpx.Client(timeout=httpx.Timeout(30, connect=10), follow_redirects=False,
+        raise SyncError("尚未配置金十 Token。请先通过授权设置或环境变量配置。")
+    window = ["auto" if automatic else "manual", str(first), str(last)]
+    with httpx.Client(timeout=httpx.Timeout(90, connect=20), follow_redirects=False,
                       trust_env=not direct) as client:
         jin = Jin10(token, client)
         jin.connect()
@@ -513,20 +612,57 @@ def sync(db: Path, *, days: int | None = None, day: date | None = None,
         missing = set(FEEDS.values()) - schemas.keys()
         if missing:
             raise SyncError("当前账号缺少接口：" + ", ".join(sorted(missing)))
-        rows, stops, report, per_feed = [], {}, {}, {}
-        for feed, name in FEEDS.items():
-            items, pages, stop = collect(jin, feed, schemas[name], first, last, max_pages)
-            rows.extend(items)
-            per_feed[feed] = items
-            stops[feed] = stop
-            report[feed] = {"items": len(items), "pages": pages, "stop": stop}
-    covered = earliest_covered(per_feed, stops, first, last)
-    marked = store_articles(db, rows, first, last, stops, covered_from=covered)
-    archived = archive_flash_text(db, first, last)
-    return {"from": first.isoformat(), "to": last.isoformat(),
-            "covered_from": covered.isoformat() if covered else None,
-            "days_marked": marked, "articles": len(rows), "feeds": report,
-            "flash_text_files": archived, "up_to_date": False}
+        db.parent.mkdir(parents=True, exist_ok=True)
+        with closing(sqlite3.connect(db, timeout=DB_WRITE_TIMEOUT)) as connection:
+            prepare_db(connection)
+            pending = Checkpoint(connection, db, token, window, max_pages)
+            rows, feeds = [], {}
+            try:
+                for feed, name in FEEDS.items():
+                    lower = first
+                    if automatic and feed in pending.heads:
+                        lower = datetime.fromisoformat(pending.heads[feed]) - OVERLAP
+                        if lower > market_now():
+                            raise SyncError("本机时钟早于已同步进度，请先核对时间。")
+                    detail = feeds[feed] = {}
+                    items, _, _ = collect(jin, feed, schemas[name], lower, last, max_pages,
+                                          pending, details=detail)
+                    rows.extend(items)
+            except (Jin10ReadError, Jin10ConnectError, Jin10RateLimitError, Jin10ProxyError):
+                pending.interrupted()
+                raise
+            except SyncError:
+                with connection:
+                    pending.finish()
+                raise
+            recorded = market_now()
+            with connection:
+                connection.execute("BEGIN IMMEDIATE")
+                if automatic and pending.heads != dict(connection.execute(
+                        "SELECT feed,scanned_to FROM jin10_heads WHERE account=?", (pending.account,))):
+                    raise SyncError("另一个任务已更新同步进度，请重试。")
+                changed = sync_ledger.publish(connection, pending.account, feeds, rows, automatic,
+                                              recorded.isoformat())
+                pending.finish()
+                totals = connection.execute("SELECT count(*) FROM articles").fetchone()[0]
+
+    start = [r["start"] for r in feeds.values() if r["start"]]
+    since = max(start) if len(start) == len(FEEDS) else None
+    until = min(r["end"] for r in feeds.values())
+    shared = list(sync_ledger.slices(since, until)) if since and since < until else []
+    full = [d for d, part in shared if part == ("00:00:00", "24:00:00")]
+    first_date = first or (date.fromisoformat(min(start)[:10]) if start else last)
+    try:
+        archived = archive_flash_text(db, first_date, last)
+    except (OSError, sqlite3.Error, SyncError):
+        archived = None  # The authoritative DB transaction already succeeded.
+    return dict({"from": first_date.isoformat(), "to": last.isoformat()},
+                mode=("incremental" if pending.heads else "backfill") if automatic else "manual",
+                covered_from=full[0] if full else None, days_marked=len(full),
+                joint_start=since if shared else None, joint_end=until if shared else None,
+                limited=any(r["limited"] for r in feeds.values()),
+                articles=len(rows), total_articles=totals, cumulative_full_in_window=changed,
+                feeds=feeds, flash_text_files=archived, up_to_date=False)
 
 
 def format_report(report: dict, note: str = "") -> str:
@@ -544,7 +680,26 @@ def format_report(report: dict, note: str = "") -> str:
              f"取回快讯 {flash} 条、资讯 {news} 条。"]
     covered = report.get("covered_from")
     marked = report.get("days_marked", 0)
-    if covered and marked:
+    if "joint_start" in report:
+        lines[0] = f"本轮同步结束，本地累计 {report['total_articles']} 条。"
+        lines[1] = "本轮取回" + "、".join(
+            f"{name} {feeds[key]['items']} 条（{feeds[key]['pages']} 页"
+            + ("，末页" if feeds[key]["stop"] == "server_end" else "")
+            + ("，已续传" if feeds[key]["resumed"] else "") + "）"
+            for key, name in (("flash", "快讯"), ("news", "资讯"))
+        ) + "。"
+        lines.append(f"本轮双路完整覆盖 {marked} 个自然日。")
+        if report["joint_end"] and report["joint_end"][11:19] != "00:00:00":
+            lines.append(f"{report['joint_end'][:10]} 仅覆盖至 {report['joint_end'][11:19]}（UTC+8）。")
+        if report["joint_start"]:
+            lines.append(f"双路扫描区间（UTC+8）{report['joint_start'][:19]} 至 {report['joint_end'][:19]}。")
+        else:
+            lines.append("本轮没有可确认的双路共同区间。")
+        if report["limited"]:
+            lines.append("已到服务端末页，仅部分覆盖。更早的历史范围未获确认。")
+        if report["flash_text_files"] is None:
+            lines.append("数据库已保存，文本归档失败，可用 archive-text 重建。")
+    elif covered and marked:
         lines.append(f"实际覆盖 {covered} 至 {report['to']}，共 {marked} 天标记为已完成。")
         if covered > report["from"]:
             lines.append(f"服务端只回溯到 {covered}，更早的日期未计入已同步，下次会再试。")
@@ -563,8 +718,10 @@ def main() -> int:
     parser.add_argument("--days", type=int,
                         help="同步最近 N 天（含今天），例如 --days 7；与 --date 互斥")
     parser.add_argument("--db", type=Path, default=DEFAULT_DB)
-    parser.add_argument("--max-pages", type=int, default=100)
-    parser.add_argument("--direct", action="store_true", help="Connect directly without the environment proxy")
+    parser.add_argument("--max-pages", type=int, default=MAX_PAGES)
+    network = parser.add_mutually_exclusive_group()
+    network.add_argument("--direct", action="store_true", default=True, help="直连（默认）")
+    network.add_argument("--proxy", dest="direct", action="store_false", help="使用系统代理")
     args = parser.parse_args()
     today = datetime.now(MARKET_TZ).date()
     if args.date is not None and args.days is not None:
@@ -587,7 +744,7 @@ def main() -> int:
             if not token:
                 raise SyncError("尚未配置金十 Token。请在界面「同步 → 金十授权设置」中填写，"
                                 "或设置环境变量 JIN10_MCP_TOKEN。")
-            with httpx.Client(timeout=httpx.Timeout(30, connect=10), follow_redirects=False,
+            with httpx.Client(timeout=httpx.Timeout(90, connect=20), follow_redirects=False,
                               trust_env=not args.direct) as client:
                 jin = Jin10(token, client)
                 jin.connect()

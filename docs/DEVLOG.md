@@ -4,6 +4,34 @@
 
 [本地工作台与事实核验](#本地工作台与事实核验) · [早期原型](#早期原型) · [数据和切片](#数据和切片) · [金融词典](#金融词典) · [回答和核验](#回答和核验) · [桌面问答与异常处理](#桌面问答与异常处理) · [验证记录](#验证记录) · [发布里程碑](#发布里程碑)
 
+[近期更新与社区贡献](#工作台模型切换金十同步与社区贡献) · [同步问题 #9](https://github.com/linma922-ganla/zhiyu-finance-rag/issues/9)
+
+## 工作台模型切换、金十同步与社区贡献
+
+2026-12-17 至 2026-12-19 · [启动向导](web.md#首次启动向导) · [核验规则](fact-verification.md) · [直连超时待办 #9](https://github.com/linma922-ganla/zhiyu-finance-rag/issues/9)
+
+### 来自社区的修复与评测
+
+| 贡献者 | 改动与验证依据 |
+| --- | --- |
+| [@suirindo](https://github.com/suirindo)（Tomohiro Iida） | [PR #7](https://github.com/linma922-ganla/zhiyu-finance-rag/pull/7) 修正了查询「本年」「本季」时的报告期识别。合并时补充季度是否结束和跨年披露检查。「本年」按查询年份判断，「本季」要求原文能确定唯一且已结束的报告期。[季度示例](fact-verification.md#本年本季与年份) |
+| [@ano543](https://github.com/ano543) | [PR #5](https://github.com/linma922-ganla/zhiyu-finance-rag/pull/5) 修复快照模式下企业产量问句被误拒答的问题，增加同时询问产量、销量的回归测试。合并时补充对问题措辞与多条来源中计量单位的交叉核验。两项数据缺一或单位冲突时拒答。[实现](../zhiyu_finance/facts.py) · [测试](../tests/answers/test_facts.py) |
+| [@ano543](https://github.com/ano543) | [PR #6](https://github.com/linma922-ganla/zhiyu-finance-rag/pull/6) 在[独立评测](../tests/answers/evaluate_holdout.py)中加入「美油当天收市一桶卖多少钱」「布油收市一桶多少钱」等问法，分别核对 WTI 和布伦特的收盘价、单位与证据。 |
+| [@leolin6657](https://github.com/leolin6657) | 12 月 14 日的[评测贡献](https://github.com/linma922-ganla/zhiyu-finance-rag/commit/7a52330)提供了 [96 道中文金融问答](../tests/finance_zh/README.md)、逐题实测记录和离线报告。工作台评测中心沿用这批案例，新增的口语题单独评测。 |
+
+### 从首次启动到核对答案
+
+- **模型选择**　[1fdf627](https://github.com/linma922-ganla/zhiyu-finance-rag/commit/1fdf627) 保留离线演示和只读快照。本机工作台可在快照与本地模型间切换。默认组合为 Qwen2.5-0.5B-Instruct 和多语言 MiniLM，下载前列出缺失项并请求确认。启动向导还支持自备模型目录和兼容 API。切换失败保留原模式，嵌入模型变化后重建相应向量。
+- **金十接入**　[cbc4296](https://github.com/linma922-ganla/zhiyu-finance-rag/commit/cbc4296) 和 [86ba7e9](https://github.com/linma922-ganla/zhiyu-finance-rag/commit/86ba7e9) 增加授权引导、Windows 加密保存、手动和定时同步、直连与系统代理选择。快讯和资讯分别记录扫描进度，支持跨进程续传。桌面端按已有进度补拉，命令行可用 `--proxy`。看板区分共同覆盖、日内断档及导入记录，追加 [CSV 或 JSONL](import.md) 不会推进金十扫描进度。
+- **页面操作**　[be53004](https://github.com/linma922-ganla/zhiyu-finance-rag/commit/be53004) 为每条最近提问增加删除键，全部清空前显示条数并确认。记录只保留在当前页面。同步期间可查看最近一次统计和进度，缺失的计数显示「暂无统计」。失败提示区分网络、授权与数据库问题，不展示上游异常正文。
+- **文档和测试**　[c8147b0](https://github.com/linma922-ganla/zhiyu-finance-rag/commit/c8147b0) 恢复[完整项目介绍](README.md)，将[快速体验](quickstart.md)单独维护。[055ae92](https://github.com/linma922-ganla/zhiyu-finance-rag/commit/055ae92) 补充中英文贡献说明。CSV 多行字段测试分别写入 LF 和 CRLF，验证两种换行在导入后都原样保留。
+
+### 合并验证和未解决事项
+
+在临时目录合并 `main` 的 `2c733b4` 与看板的 `1fdf627`，运行 `python -m unittest discover -s tests -t . -q`，306 项中 297 项通过、9 项跳过。浏览器测试覆盖 1440×920、1080×775 和 390×844。另在 CPU 上用已有真实权重和合成新闻验证了快照切换、本地问答、引用与切回快照。下载测试使用本地文件模拟传输，未验证完整的在线权重下载。
+
+- [ ] [金十直连读取超时 #9](https://github.com/linma922-ganla/zhiyu-finance-rag/issues/9) 仍待解决。一次临时库测试中，直连同步当天数据超时，随后两种连接方式均可读取两路首页，系统代理完成当天同步并入库 268 条。尚需定位失败阶段，复测近 7 天覆盖、断点续传及去重。其他体验反馈请见 [#8](https://github.com/linma922-ganla/zhiyu-finance-rag/issues/8)。
+
 ## 本地工作台与事实核验
 
 2026-12-17 · [开发与测试入口](CONTRIBUTING.md) · [接口约定](web.md) · [核验边界](fact-verification.md)
@@ -145,3 +173,5 @@ python -m unittest discover -v
 | 2026-12-02 | 增加证据与引用评测、日期和品种覆盖测试、入库时效测量及冷热响应基准。 [评测提交](https://github.com/linma922-ganla/zhiyu-finance-rag/commit/d35e732) |
 | 2026-12-02 | 补齐健壮性回归，发布桌面检索进度和引用。README 增加关键设计、真实问答动图与关键帧。 [应用改动](https://github.com/linma922-ganla/zhiyu-finance-rag/commit/68cf69a) · [文档和演示](https://github.com/linma922-ganla/zhiyu-finance-rag/commit/9c553a1) |
 | 2026-12-17 | 源码增加可离线运行的 Web 工作台、结构化核验、数据导入和评测中心。 [设计与回归记录](#本地工作台与事实核验) |
+| 2026-12-18 | 合入相对季度查询修复，补充季度结束日和跨年披露检查。[PR #7](https://github.com/linma922-ganla/zhiyu-finance-rag/pull/7) |
+| 2026-12-19 | 合入产销量核验和原油口语评测，网页增加模型选择、金十同步与覆盖看板。[更新与待办](#工作台模型切换金十同步与社区贡献) |

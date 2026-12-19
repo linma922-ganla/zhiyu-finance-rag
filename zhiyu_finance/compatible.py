@@ -15,11 +15,10 @@ class ChatEndpoint:
     remote: bool
     token: str = field(repr=False)
 
-    @classmethod
-    def configured(cls):
-        name = os.getenv("ZHIYU_CHAT_MODEL", "").strip()
+    @staticmethod
+    def validate_address(base, name):
         try:
-            url = httpx.URL(os.getenv("ZHIYU_CHAT_BASE_URL", "").strip().rstrip("/"))
+            url = httpx.URL(base.strip().rstrip("/"))
         except httpx.InvalidURL:
             raise LocalModelError("模型服务地址格式无效。") from None
         if (not name or not url.host or url.scheme not in ("https", "http")
@@ -29,10 +28,18 @@ class ChatEndpoint:
             local = ipaddress.ip_address(url.host).is_loopback
         except ValueError:
             local = url.host == "localhost"
-        if not local and (url.scheme != "https" or os.getenv("ZHIYU_ALLOW_REMOTE_MODEL") != "1"):
+        if not local and url.scheme != "https":
+            raise LocalModelError("外部模型必须使用 HTTPS。")
+        return url, not local
+
+    @classmethod
+    def configured(cls):
+        name = os.getenv("ZHIYU_CHAT_MODEL", "").strip()
+        url, remote = cls.validate_address(os.getenv("ZHIYU_CHAT_BASE_URL", ""), name)
+        if remote and os.getenv("ZHIYU_ALLOW_REMOTE_MODEL") != "1":
             raise LocalModelError("外部模型会接收问题及新闻证据，需要 HTTPS 和明确设置 ZHIYU_ALLOW_REMOTE_MODEL=1。")
         return cls(url.copy_with(path=url.path.rstrip("/") + "/chat/completions"),
-                   name, not local, os.getenv("ZHIYU_CHAT_API_KEY", "").strip())
+                   name, remote, os.getenv("ZHIYU_CHAT_API_KEY", "").strip())
 
     def __call__(self, prompt: str, *, max_new_tokens: int) -> str:
         if len(prompt) > 16000:

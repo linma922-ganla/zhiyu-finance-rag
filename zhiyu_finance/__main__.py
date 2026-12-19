@@ -39,8 +39,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--days", type=int,
                         help="配合 --ingest sync：同步最近 N 天（含今天），例如 1 或 7")
     parser.add_argument("--max-pages", type=int, help="配合 --ingest 的分页上限")
-    parser.add_argument("--direct", action="store_true",
-                        help="配合 --ingest：忽略系统代理直连金十")
+    network = parser.add_mutually_exclusive_group()
+    network.add_argument("--direct", action="store_true", help="直连金十（默认）")
+    network.add_argument("--proxy", action="store_true", help="金十新闻同步使用系统代理")
     parser.add_argument("--finance", action="store_true",
                         help="兼容旧工程命令，无实际作用（本仓库只做金融问答）")
     return parser
@@ -118,6 +119,8 @@ def run_ingest(args: argparse.Namespace) -> int:
         argv += ["--max-pages", str(args.max_pages)]
     if args.direct:
         argv.append("--direct")
+    elif args.proxy:
+        argv.append("--proxy")
     original = sys.argv
     sys.argv = ["jin10_ingest", *argv]
     try:
@@ -133,6 +136,8 @@ def main(argv: list[str] | None = None) -> int:
     read_only = args.lightweight or args.compatible
     if read_only and (args.cli is None or args.ingest or args.index or args.index_only or args.reindex):
         parser.error("--lightweight 或 --compatible 请配合 --cli 使用，不能同时指定索引或同步选项。")
+    if args.demo and args.ingest:
+        parser.error("演示模式不支持金十同步工具。")
     if args.ingest:
         return run_ingest(args)
 

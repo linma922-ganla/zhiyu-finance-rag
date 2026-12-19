@@ -12,7 +12,7 @@ environment variables (or a local ``config/.env`` file, which is git-ignored).
     ZHIYU_GLOSSARY     financial glossary JSON
     ZHIYU_RETRIEVAL_MODE  open-ended evidence ranking (legacy or bm25_rrf)
     ZHIYU_RERANK_MODE  optional field-based reordering (none or fields)
-    ZHIYU_AUTO_SYNC_DAYS  days of news the GUI tops up automatically (0 disables)
+    ZHIYU_AUTO_SYNC_DAYS  legacy GUI auto-sync switch (0 disables)
 """
 
 from __future__ import annotations
@@ -57,9 +57,7 @@ GEN_DIR = _path(os.getenv("ZHIYU_GEN_DIR"), ROOT / "models" / "qwen-05b")
 glossary_dir = PACKAGE_DIR / "glossary" if PACKAGED else DATA_DIR / "fincuge_wordfreq"
 GLOSSARY_PATH = _path(os.getenv("ZHIYU_GLOSSARY"), glossary_dir / "维基金融词典Top500.json")
 
-# How many days the GUI re-reads when it tops the corpus up automatically, and
-# the window behind the "更新近 7 日" menu item. 0 turns the automatic pass off
-# while leaving the menu usable.
+# Positive legacy settings enable automatic history scan and incremental catch-up.
 AUTO_SYNC_DAYS = _count(os.getenv("ZHIYU_AUTO_SYNC_DAYS"), 7)
 WINDOW_DAYS = 7
 RERANK_MODE = os.getenv("ZHIYU_RERANK_MODE", "").strip().lower() or "none"
