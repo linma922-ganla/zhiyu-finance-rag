@@ -28,7 +28,11 @@ function updateControls() {
   $("#sync-progress").hidden = !visible || !state.running;
   const panel = $("#sync-panel");
   if (!panel) return;
-  panel.closest(".dashboard").classList.toggle("syncing", visible && state.running);
+  if (disconnected && state?.enabled) {
+    panel.hidden = false;
+    panel.replaceChildren(el("p", "warning", "暂时无法获取同步进度。请检查本机工作台服务是否运行，10 秒后自动重试。"));
+    return;
+  }
   panel.hidden = !visible;
   if (!visible) return;
 
@@ -36,7 +40,10 @@ function updateControls() {
   if (running) {
     const progress = el("progress", "sync-bar");
     progress.setAttribute("aria-label", "金十数据同步中");
-    panel.replaceChildren(progress);
+    const info = el("div", "sync-running", el("strong", "", "正在同步金十数据"), progress,
+      el("small", "", "同步完成后会自动刷新覆盖日期。下方统计以最近一次刷新为准。"));
+    info.setAttribute("role", "status");
+    panel.replaceChildren(info);
     return;
   }
   const blocked = updating || verifying;
@@ -106,7 +113,8 @@ function updateControls() {
   panel.replaceChildren(authRow, route, automatic, manual, history);
   const time = last_sync ? " · " + hours.format(new Date(last_sync)) : "";
   const note = el("div", "sync-note", icon(result === "error" ? "warn" : "timer"),
-    el("span", "", labels[result] + time, message ? "　" + message : ""));
+    el("span", "", (labels[result] ?? "同步状态待更新") + time, message ? "　" + message :
+      result === "error" ? "　请检查网络和金十授权，再选择「今天」重试。" : ""));
   if (result === "error" || result === "partial") note.classList.add("warning");
   if (state.retry_at) note.append(el("span", "", hours.format(new Date(state.retry_at)) + " 自动重试"));
   panel.append(note);
@@ -235,7 +243,7 @@ export function dashboard(status, choose, refresh) {
   const today = (synthetic && dates.at(-1)) || coverage?.today ||
     new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
   const available = new Set(dates);
-  const info = date => coverage?.days[date] ||
+  const info = date => coverage?.days?.[date] ||
     { status: available.has(date) ? (synthetic ? "demo" : "partial") : "missing" };
   const metric = (title, value, label) => el("div", "", title, el("strong", "", value), el("small", "", label));
   const reload = button("刷新", "chip", async () => {
@@ -267,7 +275,8 @@ export function dashboard(status, choose, refresh) {
     }
     detailBox.append(el("p", "", "双路共同覆盖　" + spans(item.intervals)),
       el("p", "", "快讯　" + spans(item.flash)), el("p", "", "资讯　" + spans(item.news)),
-      el("p", "muted", "本地 " + item.articles + " 条，含导入 " + item.imported + " 条。" +
+      el("p", "muted", (item.articles == null ? "本地条数暂无统计" : "本地 " + item.articles + " 条") +
+        (item.imported == null ? "，导入条数暂无统计。" : "，含导入 " + item.imported + " 条。") +
         (item.articles === 0 ? "该区间没有新闻记录。" : "")));
   }
   function showWeek(last) {
@@ -296,7 +305,7 @@ export function dashboard(status, choose, refresh) {
   if (choices.childElementCount) range.append(el("h3", "", "按发布日期提问"), choices);
   const scores = el("div", "scores",
     metric(synthetic ? "演示记录" : "本地累计", (coverage?.articles ?? articles).toLocaleString("zh-CN"),
-      synthetic ? "条合成快讯与资讯" : "金十 " + (coverage?.api || 0) + " · 导入 " + (coverage?.imported || 0)),
+      synthetic ? "条合成快讯与资讯" : "金十 " + (coverage?.api ?? "—") + " · 导入 " + (coverage?.imported ?? "—")),
     metric("完整覆盖", coverage?.complete ?? "—", "个自然日"),
     metric("部分覆盖", coverage?.partial ?? "—", "个自然日"),
     metric("今天双路截至", info(today).through || "—", "UTC+8 · 断档见下方"));

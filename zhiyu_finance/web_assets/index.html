@@ -18,7 +18,8 @@
       <button data-page="evaluation" data-icon="chart">评测中心</button>
       <button data-page="data" data-icon="database">数据概览</button>
     </nav>
-    <div class="history-title">最近提问<button id="clear" aria-label="清空提问记录" title="清空提问记录" data-icon="trash"></button></div>
+    <div class="history-title">最近提问<button id="clear" aria-label="清空本页全部提问记录" title="清空本页全部提问记录" hidden>全部清空</button></div>
+    <p class="history-hint">仅本页保留最近 20 条，刷新或关闭后清空。</p>
     <div id="history"></div>
     <footer>
       <button id="sync-settings" data-icon="redo" hidden>同步设置</button>

@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import sqlite3
 from tempfile import TemporaryDirectory
 from threading import Event
 from time import monotonic, sleep
@@ -192,6 +193,47 @@ class WebSyncTests(unittest.TestCase):
             self.app.sync(1)
             state = self.finished(self.app)
             self.assertIsNone(state["retry_at"])
+            self.assertNotIn(self.secret, str(state))
+
+    def test_diagnostics_are_actionable_and_do_not_echo_provider_or_database_errors(self):
+        private = "https://private.invalid/?token=" + self.secret
+        busy = sqlite3.OperationalError(private)
+        busy.sqlite_errorcode = sqlite3.SQLITE_BUSY
+        for error, action in (
+            (jin10_ingest.Jin10AuthError(private), "重新验证"),
+            (jin10_ingest.Jin10RateLimitError(private), "核对账户剩余额度"),
+            (jin10_ingest.Jin10ProxyError(private), "切换为直连"),
+            (jin10_ingest.Jin10ConnectError(private), "切换为系统代理"),
+            (jin10_ingest.Jin10ReadTimeout(private), "响应超时"),
+            (jin10_ingest.Jin10ReadError(private), "稍后重试"),
+            (jin10_ingest.PageLimitError(private), "缩小同步范围"),
+            (jin10_ingest.SyncError(private), "接口权限"),
+            (PermissionError(private), "读写权限"),
+            (busy, "等待其他同步"),
+            (sqlite3.DatabaseError(private), "新闻库目录"),
+            (RuntimeError(private), "验证金十授权"),
+        ):
+            with self.subTest(kind=type(error).__name__):
+                self.fetch.side_effect = error
+                self.app.sync(1)
+                state = self.finished(self.app)
+                self.assertEqual(state["result"], "error")
+                self.assertIn(action, state["message"])
+                self.assertNotIn("private.invalid", str(state))
+                self.assertNotIn(self.secret, str(state))
+
+    def test_diagnosis_uses_the_configured_proxy_and_token_source(self):
+        self.app.configure(False, direct=False)
+        self.verify.side_effect = jin10_ingest.Jin10ConnectError(self.secret)
+        with self.assertRaises(WebSyncError) as err:
+            self.app.save_token(self.secret)
+        self.assertIn("切换为直连", str(err.exception))
+        self.assertNotIn(self.secret, str(err.exception))
+        with patch.dict(os.environ, JIN10_MCP_TOKEN=self.secret):
+            self.fetch.side_effect = jin10_ingest.Jin10AuthError(self.secret)
+            self.app.sync(1)
+            state = self.finished(self.app)
+            self.assertIn("重启服务", state["message"])
             self.assertNotIn(self.secret, str(state))
 
     def test_auto_retry_keeps_incremental_range_and_serializes_import(self):

@@ -8,6 +8,7 @@ from io import StringIO
 import json
 import os
 from pathlib import Path
+import sqlite3
 from tempfile import NamedTemporaryFile
 from threading import Lock, Thread, Timer, current_thread
 
@@ -35,17 +36,30 @@ def _token_source() -> str:
         return "none"
 
 
-def _diagnosis(exc):
+def _diagnosis(exc, *, direct):
+    # Do not interpolate exception text, paths, upstream URLs or response bodies.
+    if isinstance(exc, jin10_ingest.Jin10ConnectError):
+        return ("直连金十失败。请检查网络和防火墙，必要时在「连接方式」切换为系统代理。"
+                if direct else "通过系统代理连接金十失败。请检查代理服务，或在「连接方式」切换为直连。")
+    if isinstance(exc, sqlite3.Error):
+        code = getattr(exc, "sqlite_errorcode", 0) & 0xff
+        if code in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+            return "新闻库正忙。请等待其他同步或导入任务结束后再试。"
+        if code == sqlite3.SQLITE_FULL:
+            return "新闻库所在磁盘空间不足。请释放空间后再试。"
+        return "无法读写新闻库。请检查新闻库目录的读写权限、磁盘空间和数据库格式。"
     for kind, message in (
-        (jin10_ingest.PageLimitError, "已达分页安全上限，未完成扫描，本轮未提交。"),
-        (jin10_ingest.Jin10ProxyError, "代理连接失败，请检查代理或切换直连。"),
-        (jin10_ingest.Jin10ConnectError, "连接金十失败，请检查网络与连接方式。"),
-        (jin10_ingest.Jin10ReadError, "金十响应超时或读取中断。"),
-        (jin10_ingest.Jin10RateLimitError, "金十接口限流或额度不足，请稍后再试。"),
+        (jin10_ingest.PageLimitError, "已达分页上限，本轮未提交。请缩小同步范围，先试「今天」。"),
+        (jin10_ingest.Jin10ProxyError, "代理连接失败。请检查代理服务或在「连接方式」切换为直连。"),
+        (jin10_ingest.Jin10ReadTimeout, "等待金十响应超时。请检查网络稳定性，或切换「连接方式」后重试。"),
+        (jin10_ingest.Jin10ReadError, "金十响应中断或不完整。请检查网络，稍后重试或切换「连接方式」。"),
+        (jin10_ingest.Jin10RateLimitError, "金十限流或额度不足。请核对账户剩余额度，降低自动同步频率后再试。"),
+        (jin10_ingest.SyncError, "金十请求未完成。请核对账户的快讯和新闻接口权限，再重新验证 Token。"),
+        (PermissionError, "本机访问被拒绝。请检查当前账户对新闻库和同步设置目录的读写权限。"),
     ):
         if isinstance(exc, kind):
             return message
-    return "金十接口未完成请求，请检查权限和数据范围。"
+    return "同步失败。请先验证金十授权，再用「今天」重试，并检查新闻库写入权限。"
 
 
 class WebSync:
@@ -179,9 +193,9 @@ class WebSync:
             try:
                 jin10_ingest.verify_token(token, direct=self._direct)
             except jin10_ingest.Jin10AuthError:
-                raise WebSyncError("金十 Token 无效或未授权。") from None
+                raise WebSyncError("金十授权失败。请核对 Token 是否有效并已开通快讯和新闻接口。") from None
             except jin10_ingest.SyncError as exc:
-                raise WebSyncError(_diagnosis(exc), 502) from None
+                raise WebSyncError(_diagnosis(exc, direct=self._direct), 502) from None
             except Exception:
                 raise WebSyncError("验证失败，请检查网络与金十接口权限。", 502) from None
             try:
@@ -256,14 +270,13 @@ class WebSync:
                     result = "partial"
                     message += "金十已返回末页，最早一天可能只有部分数据。"
         except jin10_ingest.Jin10AuthError:
-            result, message = "error", "金十授权失败，请检查 Token。"
-        except jin10_ingest.SyncError as exc:
-            result, message = "error", _diagnosis(exc)
+            result = "error"
+            message = ("金十授权失败。请更新启动环境中的 JIN10_MCP_TOKEN 并重启服务。"
+                       if _token_source() == "env" else "金十授权失败。请在「金十数据」重新验证并保存有效 Token。")
+        except Exception as exc:
+            result, message = "error", _diagnosis(exc, direct=self._direct)
             if not retry and isinstance(exc, (jin10_ingest.Jin10ConnectError, jin10_ingest.Jin10ReadError)):
                 retry_days = days or 0  # 0 retries the automatic range, None disables the timer.
-        except Exception:
-            # Upstream exceptions and response bodies may contain credentials.
-            result, message = "error", "同步失败，请检查网络、金十接口权限和新闻库写入权限。"
         with self._lock:
             self._worker = None
             self._last_sync = datetime.now(MARKET_TZ).isoformat(timespec="microseconds")

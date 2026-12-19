@@ -39,6 +39,26 @@ def check_onboarding(browser, url, width, height):
     expect(page.get_by_role("button", name="立即同步")).to_be_enabled()
     page.get_by_role("button", name="更换 Token").click()
     expect(field).to_be_empty()
+    page.keyboard.press("Escape")
+    page.unroute("**/api/status")
+    page.route("**/api/status", lambda route: route.fulfill(json={
+        "synthetic": False, "articles": 2, "dates": ["2026-11-30"], "mode": "snapshot",
+        "timezone": "UTC+8", "coverage": {"today": "2026-11-30", "days": {
+            "2026-11-29": {"status": "partial", "articles": 2, "imported": 0},
+        }},
+    }))
+    state.update(running=True)
+    page.get_by_role("button", name="刷新", exact=True).click()
+    expect(page.locator("#sync-panel [role=status]")).to_contain_text("正在同步")
+    expect(page.locator("#sync-panel progress")).to_be_visible()
+    expect(page.locator(".scores")).to_be_visible()
+    expect(page.locator(".coverage-detail")).to_contain_text("本地条数暂无统计")
+    expect(page.locator(".dashboard")).not_to_contain_text("undefined")
+    page.locator('[data-date="2026-11-29"]').click()
+    expect(page.locator(".coverage-detail")).to_contain_text("本地 2 条，含导入 0 条")
+    state.update(running=False, result="error", message="")
+    expect(page.locator(".sync-note.warning")).to_contain_text("检查网络和金十授权")
+    expect(page.locator(".dashboard")).not_to_contain_text("synthetic-test-value")
     assert not errors, errors
     page.close()
     print(f"Onboarding passed: {width} x {height}")
@@ -130,6 +150,34 @@ def check(browser, url, width, height, output):
     expect(page.locator(".refused")).to_have_count(1)
     expect(page.locator("#result h1")).to_contain_text("<img")
     expect(page.locator("#result h1 img")).to_have_count(0)
+    if width <= 820:
+        page.locator("#toggle").click()
+    rows = page.locator(".history-row")
+    questions = rows.locator("span")
+    before = questions.all_text_contents()
+    assert len(before) >= 3
+    expect(page.locator(".history-hint")).to_contain_text("刷新或关闭后清空")
+    rows.nth(1).locator(".remove-question").click()
+    remaining = before[:1] + before[2:]
+    expect(questions).to_have_text(remaining)
+    expect(page.locator("#result h1")).to_contain_text("<img")
+    for question in remaining[-1], remaining[0]:
+        rows.filter(has_text=question).first.locator("button").first.click()
+        expect(page.locator("#result h1")).to_have_text(question)
+        expect(rows.first.locator("span")).to_have_text(question)
+        if width <= 820:
+            page.locator("#toggle").click()
+    saved = questions.all_text_contents()
+    assert sorted(saved) == sorted(remaining)
+    prompts = []
+    page.once("dialog", lambda d: (prompts.append(d.message), d.dismiss()))
+    page.locator("#clear").click()
+    assert "本页" in prompts[0] and str(len(saved)) in prompts[0]
+    expect(questions).to_have_text(saved)
+    page.once("dialog", lambda d: d.accept())
+    page.locator("#clear").click()
+    expect(rows).to_have_count(0)
+    expect(page.locator("#result h1")).to_have_text(remaining[0])
     assert page.evaluate("document.documentElement.scrollWidth") <= width
     assert not errors, errors
     page.close()

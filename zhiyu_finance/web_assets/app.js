@@ -51,7 +51,14 @@ function drawHistory() {
     const b = button("", current === q ? "selected" : "", () => ask(q), "chat");
     b.append(el("span", "", q));
     b.title = q;
-    node.append(b);
+    const remove = button("", "remove-question", () => {
+      history = history.filter(item => item !== q);
+      drawHistory();
+      toast("已从最近提问中移除这一条");
+    }, "trash");
+    remove.title = "删除这条提问";
+    remove.setAttribute("aria-label", "删除这条提问：" + q);
+    node.append(el("div", "history-row", b, remove));
   }
 }
 function suggestions() {
@@ -161,7 +168,13 @@ function showHelp() {
 $("#toggle").onclick = $("#shade").onclick = togglePanel;
 $("#new").onclick = fresh;
 $("#dataset").onclick = overview;
-$("#clear").onclick = () => { history = []; drawHistory(); toast("提问记录已清空"); };
+$("#clear").onclick = () => {
+  if (!history.length || !confirm("清空本页「最近提问」中的全部 " + history.length +
+    " 条记录？当前回答和本地新闻库会保留。")) return;
+  history = [];
+  drawHistory();
+  toast("已清空本页最近提问");
+};
 $("#help").onclick = showHelp;
 $("#sync-settings").onclick = overview;
 $('[data-page="chat"]').onclick = () => {

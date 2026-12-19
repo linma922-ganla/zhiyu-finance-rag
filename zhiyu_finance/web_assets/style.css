@@ -46,6 +46,11 @@ nav button:hover, footer :is(a,button):hover, #history button:hover { background
 #history { overflow-y: auto; scrollbar-width: thin; flex: 1; min-height: 60px }
 #history button { font-size: 13px; gap: 10px; color: #a2bbc2; padding-block: 11px }
 #history span { text-overflow: ellipsis; white-space: nowrap; overflow: hidden }
+.history-hint { color: #a2bbc2; margin: 0 10px 8px 13px; font-size: 12px; line-height: 1.6 }
+.history-row { display: grid; grid-template-columns: minmax(0, 1fr) 36px; align-items: center }
+#history .history-row button { min-width: 0 }
+#history .remove-question { justify-content: center; padding: 10px 0; min-height: 36px }
+#history .remove-question:is(:hover,:focus-visible) { color: #ffb6a9; background: #ffad991a }
 #history .selected { color: #f0f8fa; background: #ffffff0a }
 .quiet { font-size: 12px; color: #819ca5; margin: 5px 13px }
 footer { padding-top: 10px; border-top: 1px solid #ffffff16; font-size: 13px }
@@ -336,8 +341,8 @@ header { position: relative }
   .dashboard .scores strong { font-size: 18px }
 }
 
-.dashboard.syncing > :not(#sync-panel) { display: none }
-.dashboard.syncing #sync-panel { padding: 12px 0; border: 0; box-shadow: none; background: transparent }
+.sync-running { display: grid; gap: 12px }
+.sync-running small { color: var(--dim); line-height: 1.6 }
 .dashboard > * { min-width: 0 }
 .dashboard .sync-note span { white-space: pre-line }
 .week-strip button { display: grid; gap: 6px; border: 1px solid transparent; font-variant-numeric: tabular-nums }
