@@ -5,6 +5,45 @@ from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 
 
+def check_onboarding(browser, url, width, height):
+    """Exercise the first-run UI with mock endpoints and no real credentials."""
+    page = browser.new_page(viewport={"width": width, "height": height})
+    page.set_default_timeout(6000)
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.route("**/api/status", lambda route: route.fulfill(json={
+        "synthetic": False, "articles": 0, "dates": [], "mode": "snapshot", "timezone": "UTC+8",
+    }))
+    state = dict(enabled=True, configured=False, can_save=True, direct=True,
+                 auto=False, interval=60, result="idle", running=False, verifying=False)
+    page.route("**/api/sync", lambda route: route.fulfill(json=state))
+
+    def save(route):
+        assert route.request.post_data_json == {"token": "synthetic-test-value"}
+        state.update(configured=True, token_source="stored")
+        route.fulfill(json=state)
+
+    page.route("**/api/sync/token", save)
+    page.goto(url)
+    expect(page.locator("#sync-settings")).not_to_have_attribute("hidden", "")
+    page.get_by_role("button", name="查看接入步骤").click()
+    page.get_by_role("button", name="打开数据概览").click()
+    page.get_by_role("button", name="配置 Token", exact=True).click()
+    expect(page.get_by_text("金十官方平台", exact=True)).to_have_attribute("href", "https://mcp.jin10.com/app")
+    field = page.locator('#dialog input[type=password]')
+    expect(field).to_be_empty()
+    assert page.locator("#dialog").evaluate("n => n.scrollWidth <= n.clientWidth")
+    field.fill("synthetic-test-value")
+    page.get_by_role("button", name="验证并保存").click()
+    expect(page.locator("#dialog")).not_to_be_visible()
+    expect(page.get_by_role("button", name="立即同步")).to_be_enabled()
+    page.get_by_role("button", name="更换 Token").click()
+    expect(field).to_be_empty()
+    assert not errors, errors
+    page.close()
+    print(f"Onboarding passed: {width} x {height}")
+
+
 def check(browser, url, width, height, output):
     page = browser.new_page(viewport={"width": width, "height": height})
     errors = []
@@ -13,6 +52,14 @@ def check(browser, url, width, height, output):
     page.set_default_timeout(8000)
     page.goto(url)
     expect(page.locator(".quote")).to_have_count(2)
+    if width <= 820:
+        page.locator("#toggle").click()
+    page.locator("#help").click()
+    expect(page.locator("#detail")).to_contain_text("无需 Token")
+    expect(page.locator('#dialog input[type=password]')).to_have_count(0)
+    page.keyboard.press("Escape")
+    if page.locator("#shade").is_visible():
+        page.locator("#shade").click()
     expect(page.locator(".calculation")).to_contain_text("4.15")
     assert page.evaluate("document.documentElement.scrollWidth") <= width
     if output:
@@ -98,5 +145,6 @@ if __name__ == "__main__":
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=args.chromium)
         for width, height in [(1440, 920), (390, 844), (1080, 775)]:
+            check_onboarding(browser, args.url, width, height)
             check(browser, args.url, width, height, args.screenshots)
         browser.close()

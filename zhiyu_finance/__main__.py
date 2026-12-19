@@ -136,6 +136,8 @@ def main(argv: list[str] | None = None) -> int:
     read_only = args.lightweight or args.compatible
     if read_only and (args.cli is None or args.ingest or args.index or args.index_only or args.reindex):
         parser.error("--lightweight 或 --compatible 请配合 --cli 使用，不能同时指定索引或同步选项。")
+    if args.demo and args.ingest:
+        parser.error("演示模式不支持金十同步工具。")
     if args.ingest:
         return run_ingest(args)
 

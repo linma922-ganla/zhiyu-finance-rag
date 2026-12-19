@@ -7,7 +7,7 @@ param(
     [ValidateRange(0, 366)]
     [int]$Days = 0,
     [ValidateRange(1, 10000)]
-    [int]$MaxPages = 100,
+    [int]$MaxPages = 500,
     [switch]$Direct
 )
 

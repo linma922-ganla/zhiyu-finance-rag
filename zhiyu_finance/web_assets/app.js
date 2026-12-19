@@ -1,4 +1,5 @@
 import { dashboard, startSync } from "./sync.js";
+import { gettingStarted } from "./guide.js";
 import { evaluation } from "./evaluation.js";
 import { $, el, icon, button, detail, toast } from "./ui.js";
 import { answerView, emptyView } from "./answer.js";
@@ -147,12 +148,14 @@ function overview() {
   dashboard(status, chooseDate, refreshStatus);
 }
 function showHelp() {
+  const apiDocs = el("a", "", "查看接口定义");
+  apiDocs.href = "/openapi.json";
   detail("使用说明",
+    gettingStarted(status?.synthetic, overview),
     el("h3", "", "提问与核验"), el("p", "", "尽量写明日期、品种与指标。回车发送，Shift + 回车换行。点击编号或来源卡片展开原文。"),
     el("h3", "", "日期与数据"), el("p", "", "未指定日期时，默认从最近同步日回溯 7 个自然日。日期选择器会在问题前加上所选发布日期。演示语料与日历数据均为虚构。"),
     el("h3", "", "提问记录"), el("p", "", "仅保留本页最近 20 条问题，点选会重新查询。刷新或关闭页面后清空。"),
-    el("a", "", "查看接口定义"));
-  $("#detail a").href = "/openapi.json";
+    apiDocs);
 }
 
 $("#toggle").onclick = $("#shade").onclick = togglePanel;

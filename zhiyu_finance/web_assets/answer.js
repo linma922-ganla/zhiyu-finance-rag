@@ -10,9 +10,15 @@ const timestamp = iso => iso.slice(0, 16).replace("T", " ");
 const sign = value => Number(value) > 0 ? "+" + value : value;
 const tone = value => Number(value) > 0 ? "rise" : Number(value) < 0 ? "fall" : "";
 
+function sourceLabel(row) {
+  const origin = row.source_id?.startsWith("local:") ? "历史导入 · " :
+    row.source_id?.startsWith("jin10:") ? "金十 · " : "";
+  return origin + (row.feed === "news" ? "资讯" : "快讯");
+}
+
 function sourceDetail(row, result) {
   const nodes = [
-    el("div", "muted", timestamp(row.published_at), "  ·  UTC+8"),
+    el("div", "muted", sourceLabel(row), " · ", timestamp(row.published_at), "  ·  UTC+8"),
     el("blockquote", "", row.text),
   ];
   const facts = result.facts.filter(f => f.ref === row.ref);
@@ -45,7 +51,7 @@ function showSources(result, status) {
       el("div", "source-line", el("span", "ref", String(row.ref)),
         el("strong", "", row.title || "事件快讯"), icon("external")),
       el("p", "", row.text),
-      el("div", "source-meta", row.feed === "news" ? "资讯" : "快讯",
+      el("div", "source-meta", sourceLabel(row),
         el("span", "", "·"), timestamp(row.published_at))
     );
     box.append(card);
@@ -206,5 +212,10 @@ export function answerView(question, result, status, retry) {
 export function emptyView(status) {
   $("#result").replaceChildren(el("h1", "", "从一个金融问题开始"),
     el("p", "muted", "可以指定日期、品种和指标。遇到未同步的日期或缺少的指标，系统会说明证据缺口。"));
+  if (!status.synthetic && !status.articles) {
+    $("#result").append(el("section", "start-guide report", el("h3", "", "本机还没有新闻"),
+      el("p", "muted", "先了解如何获取个人金十 Token，再同步第一批新闻。"),
+      button("查看接入步骤", "sync-action primary", () => $("#help").click(), "help")));
+  }
   showSources(null, status);
 }

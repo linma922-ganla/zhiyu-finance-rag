@@ -182,3 +182,27 @@ class SyncRoutesTests(unittest.TestCase):
             self.assertTrue(resp.json()["running"])
             self.assertTrue(called.wait(3))
             run.assert_called_once_with(self.path.resolve(), days=3, direct=True)
+
+    def test_local_import_and_read_only_coverage(self):
+        client = self.client()
+        route = "/api/sync/import"
+        record = {"published_at": "2026-04-01T18:00:00Z", "text": "合成样例"}
+        data = {"format": "jsonl", "content": json.dumps(record)}
+        for denied in [self.client("demo"), self.client(host="192.0.2.1")]:
+            self.assertEqual(denied.post(route, headers=self.headers, json=data).status_code, 403)
+        with patch.dict(os.environ, ZHIYU_WEB_SYNC="0"):
+            self.assertEqual(self.client().post(route, headers=self.headers, json=data).status_code, 403)
+        self.assertEqual(client.post(route, headers=dict(self.headers, origin="https://evil.invalid"),
+                                     json=data).status_code, 403)
+        self.assertEqual(client.post(route, headers=self.headers, json=dict(data, path="x")).status_code, 422)
+        self.assertFalse(self.path.exists())
+        self.assertEqual(client.post(route, headers=self.headers, json=data).json()["articles"], 1)
+        csv = {"format": "csv", "content": "published_at,text\n2026-04-02T02:00:00+08:00,合成样例"}
+        self.assertEqual(client.post(route, headers=self.headers, json=csv).json()["duplicates"], 1)
+        status = client.get("/api/status").json()
+        self.assertEqual(status["dates"], ["2026-04-02"])
+        day = status["coverage"]["days"]["2026-04-02"]
+        self.assertEqual((day["status"], day["imported"], day["intervals"]), ("partial", 1, []))
+        bad = client.post(route, headers=self.headers, json=dict(data, content="synthetic-private"))
+        self.assertEqual(bad.status_code, 400)
+        self.assertNotIn("synthetic-private", bad.text)

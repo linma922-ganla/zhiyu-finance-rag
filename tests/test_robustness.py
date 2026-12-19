@@ -207,10 +207,10 @@ class Jin10FailureTests(unittest.TestCase):
               patch.object(ingest, "collect", side_effect=[
                   ([article()], 1, "server_end"), ingest.Jin10ReadTimeout("list_news 超时"),
               ]),
-              patch.object(ingest, "store_articles") as store):
+              patch.object(ingest.sync_ledger, "publish") as store):
             jin.return_value.tools.return_value = dict.fromkeys(ingest.FEEDS.values(), {})
             with self.assertRaisesRegex(ingest.Jin10ReadTimeout, "list_news"):
-                ingest.sync(Path("unused.sqlite3"), days=1)
+                ingest.sync(Path(self.enterContext(tempfile.TemporaryDirectory())) / "unused.sqlite3", days=1)
         store.assert_not_called()
 
     def test_invalid_article_timestamp_and_day_count_have_safe_errors(self):

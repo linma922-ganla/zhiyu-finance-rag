@@ -264,7 +264,7 @@ class ChatApp:
         if not status()["configured"]:
             self._open_token_dialog(
                 first_run=True,
-                reason="还没有配置金十 Token。填好之后会自动同步最近 7 天的数据；"
+                reason="还没有配置金十 Token。填好之后会自动同步可用历史；"
                        "也可以先点「稍后再说」，用已有的本地库问答。",
             )
 
@@ -276,6 +276,7 @@ class ChatApp:
                        activeforeground=Theme.BTN_FG, bd=0, relief="flat",
                        activeborderwidth=0)
         menu.add_command(label="更新 1 日数据", command=lambda: self._request_sync(1))
+        menu.add_command(label="更新近 3 日数据", command=lambda: self._request_sync(3))
         menu.add_command(label=f"更新近 {WINDOW_DAYS} 日数据",
                          command=lambda: self._request_sync(WINDOW_DAYS))
         menu.add_separator()
@@ -307,11 +308,12 @@ class ChatApp:
             return
         self._start_sync(days)
 
-    def _start_sync(self, days: int) -> None:
+    def _start_sync(self, days: int | None) -> None:
         self.syncing = True
-        idx = self._add_message("bot", f"正在同步最近 {days} 天的数据…（期间提问会排队）",
+        label = f"最近 {days} 天的" if days else "服务端可用的"
+        idx = self._add_message("bot", f"正在同步{label}数据…（期间提问会排队）",
                                 kind="typing")
-        self._set_status(f"正在同步 {days} 天数据…", online=True)
+        self._set_status(f"正在同步{label}数据…", online=True)
         self.task_q.put(("sync", (days, idx)))
 
     def _finish_sync(self, idx: int, text: str, error: bool) -> None:
@@ -327,7 +329,7 @@ class ChatApp:
         self._set_status("在线" if online else "待准备", online=online)
 
     def _maybe_auto_sync(self) -> None:
-        """启动时若库里落后，先补数据再建索引。失败不阻断界面。"""
+        """启动时先按扫描进度补数据再建索引。失败不阻断界面。"""
         from .config import AUTO_SYNC_DAYS, SOURCE_DB
 
         if AUTO_SYNC_DAYS <= 0:
@@ -338,16 +340,14 @@ class ChatApp:
         if not credentials.has_token():
             return
         target = self.source or SOURCE_DB
-        if not jin10_ingest.needs_sync(target):
-            return
-        self.ui_q.put(("syncing", None, AUTO_SYNC_DAYS))
+        self.ui_q.put(("syncing", None, None))
         try:
-            report = jin10_ingest.sync(target, days=AUTO_SYNC_DAYS)
+            report = jin10_ingest.sync(target)
         except jin10_ingest.Jin10AuthError as exc:
-            self.ui_q.put(("auth_required", AUTO_SYNC_DAYS, str(exc)))
+            self.ui_q.put(("auth_required", None, str(exc)))
             return
         except Exception as exc:
-            self._log(f"[{_now()}] 自动补数据失败:\n{traceback.format_exc()}")
+            self._log(f"[{_now()}] 自动补数据失败：{type(exc).__name__}")
             self.ui_q.put(("auto_sync_note", None,
                            f"自动补数据没有成功：{self._describe_sync_error(exc)} 先用本地已有内容回答。"
                            "可以在右上角「同步」菜单里手动重试。"))
@@ -449,7 +449,7 @@ class ChatApp:
         tk.Label(body, text="接入金十数据", font=self.f_title, bg=Theme.COMPOSER_BG,
                  fg=Theme.TITLE_FG, anchor="w").pack(fill="x")
         tk.Label(body,
-                 text=reason or "配置金十 MCP Token 后，程序会自动同步最近 7 天的快讯并建立索引。",
+                 text=reason or "配置金十 MCP Token 后，程序会自动同步可用历史并建立索引。",
                  font=self.f_sub, bg=Theme.COMPOSER_BG, fg=Theme.SUB_FG,
                  justify="left", wraplength=wrap, anchor="w").pack(fill="x",
                                                                   pady=(self._s(6), self._s(12)))
@@ -556,10 +556,8 @@ class ChatApp:
         self._token_win = None
 
     def _auto_sync_after_auth(self) -> None:
-        """授权刚完成：立刻把最近 7 天拉下来，这正是引导的终点。"""
-        from .config import AUTO_SYNC_DAYS
-
-        days = self._pending_days or AUTO_SYNC_DAYS or 7
+        """Resume an explicit request or scan available history after authorization."""
+        days = self._pending_days
         self._pending_days = None
         if not self.demo:
             self._start_sync(days)
@@ -792,7 +790,7 @@ class ChatApp:
                     self._pending_days = tid
                     self._open_token_dialog(reason=payload)
                 elif kind == "syncing":
-                    self._set_status(f"正在同步 {payload} 天数据…", online=True)
+                    self._set_status("正在同步金十数据…", online=True)
                 elif kind == "sync_done":
                     text, error = payload
                     self._finish_sync(tid, text, error)
@@ -967,7 +965,7 @@ class ChatApp:
                 self._log(f"[{_now()}] 回答失败:\n{traceback.format_exc()}")
                 self.ui_q.put(("error", tid, _friendly_error(exc)))
 
-    def _run_sync(self, days: int, idx: int) -> None:
+    def _run_sync(self, days: int | None, idx: int) -> None:
         """后台线程里跑一次同步，再把结果作为一条机器人消息交回主线程。"""
         from .config import SOURCE_DB
         from .jin10_ingest import Jin10AuthError, sync
@@ -982,7 +980,7 @@ class ChatApp:
             self.ui_q.put(("sync_done", idx, ("同步没有完成：" + str(exc), True)))
             self.ui_q.put(("auth_required", days, str(exc)))
         except Exception as exc:
-            self._log(f"[{_now()}] 同步失败:\n{traceback.format_exc()}")
+            self._log(f"[{_now()}] 同步失败：{type(exc).__name__}")
             self.ui_q.put(("sync_done", idx,
                            ("同步没有完成：" + self._describe_sync_error(exc), True)))
 

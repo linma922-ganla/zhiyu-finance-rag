@@ -302,6 +302,14 @@ input.filter { flex: 1; min-width: 150px }
 .auto-switch::before { content: ""; width: 18px; height: 18px; background: white; border-radius: 50% }
 .auto-switch[aria-checked=true] { background: var(--accent); justify-content: flex-end }
 .sync-auth { display: grid; gap: 12px }
+.start-guide.report { margin-top: 22px }
+.start-guide p { margin: 8px 0; font-size: 13px }
+.start-guide code { overflow-wrap: anywhere }
+.token-steps { background: var(--soft); padding: 14px 16px; border-radius: 12px; font-size: 13px }
+.token-steps ol { padding-left: 20px; margin: 8px 0; line-height: 1.8 }
+.token-steps li + li { margin-top: 5px }
+#detail .guide-link { display: inline-flex; gap: 3px; margin: 0 3px; text-decoration: underline; text-underline-offset: 3px }
+.guide-link svg { width: 13px; height: 13px }
 .sync-auth label { display: grid; font-weight: 600 }
 .sync-auth .filter { font-size: 16px; padding: 10px 12px; font-weight: 400 }
 .sync-auth p, .sync-auth .warning { font-size: 13px }
@@ -327,3 +335,16 @@ header { position: relative }
   .week-strip button { font-size: 11px }
   .dashboard .scores strong { font-size: 18px }
 }
+
+.dashboard.syncing > :not(#sync-panel) { display: none }
+.dashboard.syncing #sync-panel { padding: 12px 0; border: 0; box-shadow: none; background: transparent }
+.dashboard > * { min-width: 0 }
+.dashboard .sync-note span { white-space: pre-line }
+.week-strip button { display: grid; gap: 6px; border: 1px solid transparent; font-variant-numeric: tabular-nums }
+.week-strip button.partial { color: #8d5105; background: #fff4da }
+.week-strip button.missing { color: #536779; background: #f1f4f6 }
+.week-strip button[aria-pressed=true] { border-color: currentColor }
+.week-strip button:hover { background: var(--accent); color: white }
+.coverage-detail { margin: 18px 0 10px; padding-bottom: 10px; border-bottom: 1px solid var(--line) }
+.coverage-detail p { font-size: 13px; margin: 8px 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere }
+.coverage-detail strong { font-size: 14px }

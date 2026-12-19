@@ -19,6 +19,7 @@ from unicodedata import normalize as normalize_unicode
 import numpy as np
 
 from .config import EMBED_DIR, INDEX_DB, MARKET_TZ, RERANK_MODE, RETRIEVAL_MODE, SOURCE_DB
+from . import sync_ledger
 from .facts import match_facts, supported_claims
 from .finance_chunks import SENTENCE_END, event_chunks, news_heading, numbered_events
 from .finance_news import (NEWS_TOPIC, canonical_news_query, collection_lookups, match_news_brief,
@@ -265,7 +266,7 @@ class FinanceRag:
         days = []
         for (day,) in source.execute("""
             SELECT s.market_date FROM sync_days s
-            WHERE EXISTS (
+            WHERE s.flash_stop='interval_complete' OR EXISTS (
                 SELECT 1 FROM articles a WHERE a.market_date=s.market_date
                 AND (trim(a.title) <> '' OR trim(a.text) <> '')
             ) ORDER BY s.market_date
@@ -282,6 +283,8 @@ class FinanceRag:
 
     def coverage_notes(self, db: sqlite3.Connection, sync: list[list[str]], days: list[str]) -> dict[str, str]:
         notes = {}
+        proof = sync_ledger.evidence(db)
+        imports = {r[0] for r in db.execute("SELECT DISTINCT market_date FROM articles WHERE id LIKE 'local:%'")}
         earliest = {(row[0], row[1]): row[2] for row in db.execute("""
             SELECT s.recorded_at, a.feed, min(a.published_at)
             FROM articles a JOIN sync_days s ON s.market_date=a.market_date
@@ -289,6 +292,14 @@ class FinanceRag:
         """)}
         for day, recorded_at, flash_stop, news_stop in sync:
             if day not in days:
+                continue
+            if day in proof or flash_stop in ("interval_partial", "interval_complete"):
+                both = proof.get(day, {}).get("both", [])
+                if not sync_ledger.full(both):
+                    ranges = "、".join(f"{lo}–{hi}" for lo, hi in both) or "无可核实的双路区间"
+                    notes[day] = f"{day} 仅部分覆盖（{ranges}，UTC+8）。"
+                if day in imports:
+                    notes[day] = notes.get(day, "") + f"{day} 含个人导入记录。"
                 continue
             if "manual_import" in (flash_stop, news_stop):
                 notes[day] = f"{day} 来自个人导入，仅代表文件覆盖的记录。"
@@ -315,6 +326,10 @@ class FinanceRag:
             if missing:
                 note = f"{day} 的接口历史覆盖有限（{'、'.join(missing)}）。"
                 notes[day] = f"{notes[day]} {note}" if day in notes else note
+            if day in imports:
+                notes[day] = notes.get(day, "") + f"{day} 含个人导入记录。"
+            elif not self.demo and day not in notes:
+                notes[day] = f"{day} 仅有旧版同步记录，无法确认整日覆盖。"
         return notes
 
     def update_chunks(self, db: sqlite3.Connection, source: sqlite3.Connection, rebuild: bool) -> int:

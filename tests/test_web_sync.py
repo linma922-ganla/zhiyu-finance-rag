@@ -106,10 +106,21 @@ class WebSyncTests(unittest.TestCase):
         self.assertIn("2/7", state["message"])
         self.assertTrue(state["last_sync"])
 
+    def test_server_end_reports_partial_dates_without_claiming_full_days(self):
+        self.fetch.return_value = {"articles": 2434, "days_marked": 3,
+                                   "feeds": {"flash": {"stop": "server_end"}}}
+        self.app.sync(7)
+        state = self.finished(self.app)
+        self.assertEqual(state["result"], "partial")
+        self.assertIn("3/7", state["message"])
+        self.assertIn("末页", state["message"])
+        self.assertIn("部分数据", state["message"])
+        self.assertIsNone(state["retry_at"])
+
     def test_schedule_persists_per_database_and_stops(self):
         self.app.configure(True, 30)
         self.assertEqual(self.finished(self.app)["result"], "success")
-        self.fetch.assert_called_once_with(self.db.resolve(), days=1, direct=True)
+        self.fetch.assert_called_once_with(self.db.resolve(), days=None, direct=True)
         timer = self.app._timer
         self.assertEqual(timer.interval, 1800)
         self.app.close()
@@ -124,6 +135,7 @@ class WebSyncTests(unittest.TestCase):
             restored._tick()
         self.finished(restored)
         self.assertEqual(self.fetch.call_count, 3)
+        self.assertTrue(all(call.kwargs["days"] is None for call in self.fetch.call_args_list))
         restored.configure(False, 15)
         self.assertIsNone(restored._timer)
         self.assertFalse(self.service().status()["auto"])
@@ -181,3 +193,22 @@ class WebSyncTests(unittest.TestCase):
             state = self.finished(self.app)
             self.assertIsNone(state["retry_at"])
             self.assertNotIn(self.secret, str(state))
+
+    def test_auto_retry_keeps_incremental_range_and_serializes_import(self):
+        def fail(path, *, days, direct):
+            with self.assertRaises(WebSyncError) as err:
+                self.app.import_history("csv", "irrelevant")
+            self.assertEqual(err.exception.status_code, 409)
+            raise jin10_ingest.Jin10ReadError(self.secret)
+
+        self.fetch.side_effect = fail
+        self.app.configure(True, 15)
+        self.assertTrue(self.finished(self.app)["retry_at"])
+        timer = self.app._timer
+        timer.cancel()
+        with patch.object(web_sync, "current_thread", return_value=timer):
+            self.app._tick(*timer.args)
+        self.assertFalse(self.finished(self.app)["retry_at"])
+        self.assertEqual(self.fetch.call_count, 2)
+        self.assertTrue(all(call.kwargs["days"] is None for call in self.fetch.call_args_list))
+        self.assertEqual(self.app._timer.interval, 900)

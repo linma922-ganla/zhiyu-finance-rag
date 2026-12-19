@@ -1,5 +1,5 @@
 """Local HTTP interface. Only server configuration can select a corpus or model."""
-from contextlib import asynccontextmanager, nullcontext
+from contextlib import asynccontextmanager, closing, nullcontext
 import json
 import os
 from pathlib import Path
@@ -16,8 +16,9 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, StrictBool, field_
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from . import sync_ledger
 from .compatible import ChatEndpoint
-from .config import SOURCE_DB
+from .config import DEMO_DB, SOURCE_DB
 from .cpi_review import CpiRelease
 from .finance_rag import EmptyCorpusError, FinanceRag, MAX_QUESTION_CHARS
 from .generator import LocalModelError
@@ -36,6 +37,12 @@ class AutoSync(BaseModel):
     auto: StrictBool
     interval: Literal[15, 30, 60, 180]
     direct: StrictBool | None = None
+
+
+class HistoryImport(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    format: Literal["csv", "jsonl"]
+    content: SecretStr
 
 
 class ManualSync(BaseModel):
@@ -145,15 +152,27 @@ class Service:
 
     def status(self, *, allow_empty=False):
         with self.lock:
-            try:
-                stats = SnapshotRag(self.rag.source).refresh()
-            except EmptyCorpusError:
-                if not allow_empty:
-                    raise
-                stats = {"articles": 0, "dates": []}
-            return {"mode": self.mode, "remote_model": bool(self.endpoint and self.endpoint.remote),
-                    "synthetic": self.rag.demo, "articles": stats["articles"],
-                    "dates": stats["dates"], "timezone": "UTC+8", "max_question_chars": MAX_QUESTION_CHARS}
+            # Date choices and the summary must describe one SQLite snapshot
+            # even when a background scan commits during a status refresh.
+            coverage, dates, articles = None, [], 0
+            if self.rag.source.is_file():
+                with closing(sqlite3.connect(self.rag.source.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+                    db.execute("BEGIN")
+                    try:
+                        _, _, dates, _, articles = self.rag.read_coverage(db)
+                    except EmptyCorpusError:
+                        if not allow_empty:
+                            raise
+                    if self.mode != "demo":
+                        tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                        if {"articles", "sync_days"} <= tables:
+                            coverage = sync_ledger.describe(db)
+                            articles = coverage["articles"]
+            elif not allow_empty:
+                raise EmptyCorpusError("找不到本地新闻库。")
+            return {"coverage": coverage, "mode": self.mode, "remote_model": bool(self.endpoint and self.endpoint.remote),
+                    "synthetic": self.rag.demo, "articles": articles, "dates": dates,
+                    "timezone": "UTC+8", "max_question_chars": MAX_QUESTION_CHARS}
 
     def ask(self, question: str) -> Answer:
         start = perf_counter()
@@ -187,7 +206,8 @@ def create_app(mode: str | None = None, source: Path | None = None) -> FastAPI:
         raise ValueError("ZHIYU_WEB_MODE 仅支持 demo、snapshot、local、compatible")
 
     # Imported snapshots and public/demo deployments stay read-only by default.
-    managed = (mode != "demo" and os.getenv("ZHIYU_WEB_SYNC") == "1"
+    managed = (mode != "demo" and (source or SOURCE_DB).resolve() != DEMO_DB.resolve()
+               and os.getenv("ZHIYU_WEB_SYNC") == "1"
                and os.getenv("ZHIYU_WEB_BIND", "127.0.0.1") in {"127.0.0.1", "::1"})
 
     @asynccontextmanager
@@ -279,6 +299,20 @@ def create_app(mode: str | None = None, source: Path | None = None) -> FastAPI:
     @app.post("/api/sync/settings", response_model=SyncStatus)
     def configure_sync(request: Request, body: AutoSync):
         return manager(request).configure(body.auto, body.interval, body.direct)
+
+    @app.post("/api/sync/import")
+    async def import_history(request: Request):
+        sync = manager(request)
+        raw = bytearray()
+        async for chunk in request.stream():
+            if len(raw) + len(chunk) > 34 * 1024 * 1024:
+                raise HTTPException(413, "请使用不超过 16 MiB 的文件。")
+            raw.extend(chunk)
+        try:
+            body = HistoryImport.model_validate_json(raw)
+        except ValueError:
+            raise HTTPException(422, "请上传有效的 CSV 或 JSONL 文件。") from None
+        return await run_in_threadpool(sync.import_history, body.format, body.content.get_secret_value())
 
     @app.post("/api/sync", status_code=202, response_model=SyncStatus)
     def manual_sync(request: Request, body: ManualSync):

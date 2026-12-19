@@ -3,13 +3,15 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 from hashlib import sha256
+import csv
+from io import StringIO
 import json
 import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from threading import Lock, Thread, Timer, current_thread
 
-from . import credentials, jin10_ingest
+from . import credentials, import_news, jin10_ingest
 from .config import MARKET_TZ
 
 INTERVALS = (15, 30, 60, 180)
@@ -35,6 +37,7 @@ def _token_source() -> str:
 
 def _diagnosis(exc):
     for kind, message in (
+        (jin10_ingest.PageLimitError, "已达分页安全上限，未完成扫描，本轮未提交。"),
         (jin10_ingest.Jin10ProxyError, "代理连接失败，请检查代理或切换直连。"),
         (jin10_ingest.Jin10ConnectError, "连接金十失败，请检查网络与连接方式。"),
         (jin10_ingest.Jin10ReadError, "金十响应超时或读取中断。"),
@@ -86,7 +89,7 @@ class WebSync:
         if self._timer:
             self._timer.cancel()
             self._timer = None
-        if retry_days and not self._closed and self._started:
+        if retry_days is not None and not self._closed and self._started:
             self._retry_at = (datetime.now(MARKET_TZ) + timedelta(seconds=60)).isoformat(timespec="seconds")
             self._timer = Timer(60, self._tick, args=(retry_days,))
             self._timer.daemon = True
@@ -96,7 +99,7 @@ class WebSync:
                 or self._verifying or _token_source() == "none"):
             return
         if immediate:
-            self._launch_locked(1)
+            self._launch_locked(None)
         else:
             self._timer = Timer(self._interval * 60, self._tick)
             self._timer.daemon = True
@@ -107,8 +110,8 @@ class WebSync:
             # Ignore a timer cancelled just as its callback began.
             if self._timer is current_thread():
                 self._timer = None
-                if retry_days and not self._closed:
-                    self._launch_locked(retry_days, retry=True)
+                if retry_days is not None and not self._closed:
+                    self._launch_locked(retry_days or None, retry=True)
                 else:
                     self._schedule_locked(immediate=True)
 
@@ -202,6 +205,28 @@ class WebSync:
             self._launch_locked(days)
             return self._status_locked()
 
+    def import_history(self, kind: str, content: str):
+        """Only a local file body is accepted. No server path or external URL."""
+        with self._lock:
+            self._check_idle_locked()
+            self._worker = current_thread()
+            self._schedule_locked()
+        try:
+            if len(content.encode("utf-8")) > import_news.LIMIT:
+                raise WebSyncError("文件超过 16 MiB。", 413)
+            with StringIO(content.removeprefix("\ufeff"), newline="") as stream:
+                return import_news.merge_stream(stream, "." + kind, self.source)
+        except (csv.Error, ValueError):
+            raise WebSyncError("导入失败，请核对 CSV 或 JSONL 字段、编码和时区。") from None
+        except WebSyncError:
+            raise
+        except Exception:
+            raise WebSyncError("无法写入历史记录，请检查新闻库。", 500) from None
+        finally:
+            with self._lock:
+                self._worker = None
+                self._schedule_locked()
+
     def _launch_locked(self, days, retry=False):
         if self._timer:
             self._timer.cancel()
@@ -220,19 +245,27 @@ class WebSync:
             report = jin10_ingest.sync(self.source, days=days, direct=self._direct)
             count = int(report["days_marked"])
             articles = int(report["articles"])
-            result = "success" if count == days else "partial"
-            message = f"取回 {articles} 条资讯，确认覆盖 {count}/{days} 天。"
+            if "joint_start" in report:
+                result = "partial" if report["limited"] or not report["joint_start"] else "success"
+                message = jin10_ingest.format_report(report)
+            else:
+                # Older embedded sync adapters return day counts only.
+                result = "success" if days is None or count == days else "partial"
+                message = f"本轮取回 {articles} 条，记录日期 {count}" + (f"/{days} 天。" if days else " 天。")
+                if any(feed.get("stop") == "server_end" for feed in report.get("feeds", {}).values()):
+                    result = "partial"
+                    message += "金十已返回末页，最早一天可能只有部分数据。"
         except jin10_ingest.Jin10AuthError:
             result, message = "error", "金十授权失败，请检查 Token。"
         except jin10_ingest.SyncError as exc:
             result, message = "error", _diagnosis(exc)
             if not retry and isinstance(exc, (jin10_ingest.Jin10ConnectError, jin10_ingest.Jin10ReadError)):
-                retry_days = days
+                retry_days = days or 0  # 0 retries the automatic range, None disables the timer.
         except Exception:
             # Upstream exceptions and response bodies may contain credentials.
             result, message = "error", "同步失败，请检查网络、金十接口权限和新闻库写入权限。"
         with self._lock:
             self._worker = None
-            self._last_sync = datetime.now(MARKET_TZ).isoformat(timespec="seconds")
+            self._last_sync = datetime.now(MARKET_TZ).isoformat(timespec="microseconds")
             self._result, self._message = result, message
             self._schedule_locked(retry_days=None if was_auto and not self._auto else retry_days)

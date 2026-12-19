@@ -206,7 +206,7 @@ flowchart TD
 
 ### 为什么先核对日期覆盖
 
-翻页测试时，请求近 7 天也可能只取得其中几天。现在只将快讯和资讯两路都能证明覆盖的日期写入 `sync_days`。明确日期没有同步记录时，问答说明缺口并给出最近同步日，当天已有的内容按同步时刻标注为快照。合成库的 4 个目标日期只有 3 个可检索，缺口在演示中触发了拒答。覆盖检查对整体准确率的影响未做对照，仅经验判断。 [同步实现](../zhiyu_finance/jin10_ingest.py) · [覆盖产物](../tests/ingestion/results/freshness.json)
+翻页测试时，请求近 7 天也可能只取得其中几天。现在 `sync_days` 保留可查询日期，`jin10_spans` 记录两路实际扫描区间，只有两路共同覆盖全天才计作完整。明确日期没有同步记录时，问答说明缺口并给出最近同步日，当天已有的内容按同步时刻标注为快照。合成库的 4 个目标日期只有 3 个可检索，缺口在演示中触发了拒答。覆盖检查对整体准确率的影响未做对照，仅经验判断。 [同步实现](../zhiyu_finance/jin10_ingest.py) · [覆盖产物](../tests/ingestion/results/freshness.json)
 
 ### 为什么生成后还要审核
 
@@ -383,7 +383,7 @@ python -m unittest -v tests.cpi_workflow.test_workflow
 
 1. 运行 `python -m zhiyu_finance` 打开正式库。首次配置也可以从右上角的「同步 → 金十授权设置」打开。
 2. 申请自己的金十 MCP Token，填入界面并点「测试并保存」。验证成功后，Windows 使用 DPAPI 加密保存。 [金十 MCP 平台](https://mcp.jin10.com/app)
-3. 保存后程序请求近 7 天的数据并更新索引。界面会显示实际覆盖日期，右上角也可手动更新 1 日或近 7 日。
+3. 保存后程序首次扫描可用历史并更新索引，之后按两路各自的进度补拉。界面会显示实际覆盖日期，右上角也可手动更新 1 日、近 3 日或近 7 日。
 
 ```bash
 python -m zhiyu_finance --ingest probe
@@ -398,7 +398,7 @@ python -m zhiyu_finance --ingest sync --days 7
 | `ZHIYU_EMBED_DIR` / `ZHIYU_GEN_DIR` | `models/multilingual-minilm` / `models/qwen-05b` |
 | `ZHIYU_GLOSSARY` | `data/fincuge_wordfreq/维基金融词典Top500.json` |
 | `ZHIYU_GEN_DEVICE` | 自动选择设备，可手动设为 `cpu` |
-| `ZHIYU_AUTO_SYNC_DAYS` | 默认 7。设为 0 可关闭桌面启动时的自动补同步。 |
+| `ZHIYU_AUTO_SYNC_DAYS` | 兼容旧配置，正数启用桌面启动增量同步，0 关闭。 |
 
 配置模板随项目提供。 [环境变量模板](../config/.env.example)
 
