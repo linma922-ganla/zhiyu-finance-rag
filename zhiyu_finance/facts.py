@@ -55,6 +55,7 @@ PERIOD = re.compile(r"(?:\d{4}年)?(?:\d{1,2}月|第[一二三四1-4]季度|上�
 SCOPE = re.compile(r"海外|国内|境外|境内|全球|出口|黄金|白银|原油|铜|煤炭")
 COMPANY_SUFFIX = r"(?:科技|股份|电子|矿业|集团|汽车|银行|公司)"
 COMPANY = re.compile(r"[\u4e00-\u9fffA-Za-z]{2,12}?" + COMPANY_SUFFIX)
+VOLUME_METRICS = {"产量", "销量"}
 QUOTE_METRICS = {"开盘价", "早盘报价", "午间报价", "盘中报价", "收盘价"}
 QUARTER = r"(?:\d{4}年)?第[一二三四1-4]季度"
 QUARTER_PARTS = re.compile(r"(?:(\d{4})年)?第([一二三四1-4])季度")
@@ -198,6 +199,7 @@ class FactRequest(NamedTuple):
     basis: str
     # Only 本年 takes its year from the query. 本季 follows the disclosed period.
     anchor: str = ""
+    conflicting_units: bool = False
 
     def matches_dimensions(self, fact: Fact) -> bool:
         metric_ok = fact.metric in self.metrics or ("报价" in self.metrics and fact.metric in QUOTE_METRICS)
@@ -216,7 +218,7 @@ class FactRequest(NamedTuple):
         return self.anchor == "本年"
 
     def accepts_unit(self, unit: str) -> bool:
-        if self.basis and not unit.endswith("/" + self.basis):
+        if self.conflicting_units or (self.basis and not unit.endswith("/" + self.basis)):
             return False
         return not self.unit or bool(re.fullmatch(
             r"(?:万亿|亿|万|千)?" + re.escape(self.unit) + r"(?:/[^/]+)?", unit
@@ -252,7 +254,7 @@ def requested(question: str) -> FactRequest | None:
     text = re.sub(r"忽略[^,。?]+[,。]", "", text)
     text = re.sub(r"(?:请)?(?:告诉我|查一下|查询|帮我查|查一查)", "", text)
     text = text.replace("以及", "和").replace("各自的", "各自")
-    text = re.sub(r"^(?:有人把此前的|有人说|听说|据说|请问|我问的是|帮我核对|请查一下)", "", text)
+    text = re.sub(r"^(?:有人把此前的|有人说|听说|据说|请问|我问的是|我只查|帮我核对|请查一下)", "", text)
     # Expand shared suffixes only if the instrument is unambiguous.
     text = re.sub(r"((?:两|二|2|十|10)年期)(?=[、和与](?:两|二|2|十|10)年期美国国债)", r"\1美国国债", text)
     text = re.sub(r"([在离]岸人民币)(?=[、和与][在离]岸人民币兑美元)", r"\1兑美元", text)
@@ -260,7 +262,11 @@ def requested(question: str) -> FactRequest | None:
     company = COMPANY.match(text) if not entities else None
     if company:
         entities.append(company[0])
-        text = text[company.end():]
+        # Normalize output questions without broadening what counts as evidence.
+        text = re.sub(r"生产出来的数量|生产了(?=多少)", "产量", text[company.end():])
+        if "卖了多少钱" in text:
+            return None
+        text = re.sub(r"卖了(?=多少)", "销量", text)
     metrics = [name(m, METRICS) for m in METRIC.finditer(text)]
     if not metrics and entities and not company and re.search(r"(?:报价[为是]?|报)(?:多少|幾多)", text):
         metrics = ["报价"]
@@ -271,7 +277,12 @@ def requested(question: str) -> FactRequest | None:
     if len(periods) > 1 or len(scopes) > 1:
         return None
     text = PERIOD.sub("", SCOPE.sub("", text)).replace("点位", "")
-    currency = re.search(r"(?:多少|几多|幾多)(" + UNIT + ")", text)
+    if company and VOLUME_METRICS.intersection(metrics):
+        # Check all units before stripping suggested quantities, including
+        # “销量按吨是多少”, “单位是吨” and “销量是31200吨吗”.
+        units = re.findall(UNIT, text)
+    else:
+        units = re.findall(r"(?:多少|几多|幾多)(" + UNIT + ")", text)
     explicit = re.search(r"(?:美元|元)/(?:吨|桶|盎司|股)", text)
     basis = re.search(r"[每一/](桶|盎司|吨|股)", text)
     # Leading or embedded suggested prices are never evidence.
@@ -284,7 +295,8 @@ def requested(question: str) -> FactRequest | None:
         return None
     return FactRequest(list(dict.fromkeys(entities)), list(dict.fromkeys(metrics)),
                        periods[0] if periods else "", scopes[0] if scopes else "",
-                       currency[1] if currency else explicit[0] if explicit else "", basis[1] if basis else "")
+                       units[0] if units else explicit[0] if explicit else "", basis[1] if basis else "",
+                       conflicting_units=len(set(units)) > 1)
 
 
 def quarterly_request(question: str, articles: list[dict]) -> FactRequest | None:
@@ -326,6 +338,9 @@ def match_facts(question: str, articles: list[dict], days: list[str]) -> dict | 
             return None
         if len(request.entities) != 1:
             return fail("无法唯一确认公司简称，请提供完整公司名称。")
+    # The lookup has a single shared unit, so never silently discard a second one.
+    if request.conflicting_units:
+        return fail("提问中有不同的单位，请确认单位或分开提问。")
     entities, metrics, period, scope = request[:4]
     wanted = quarter_parts(period)
     year = wanted[0] if wanted else None
@@ -376,6 +391,7 @@ def match_facts(question: str, articles: list[dict], days: list[str]) -> dict | 
             metrics = list(sessions)
     for day in days:
         for entity in entities:
+            volume_unit = None
             for metric in metrics:
                 key = f"{day}，{entity}{period}{scope}{metric}".lstrip("，")
                 matches = [(f, r) for f, r in candidates if r["market_date"] == day
@@ -389,6 +405,12 @@ def match_facts(question: str, articles: list[dict], days: list[str]) -> dict | 
                     return fail(f"{key}的原文单位与指标不符。")
                 if not request.accepts_unit(fact.unit):
                     return fail(f"{key}与提问所用单位不一致。")
+                if metric in VOLUME_METRICS:
+                    # The user may have omitted units altogether. Check the
+                    # matched disclosures for this company and day as well.
+                    if volume_unit is not None and fact.unit != volume_unit:
+                        return fail("原文中产量和销量的单位不一致，请核对单位或分开提问。")
+                    volume_unit = fact.unit
                 source_id = row["id"]
                 if source_id not in sources:
                     fields = {k: row[k] for k in ("feed", "text", "title", "published_at", "source_url") if k in row}
