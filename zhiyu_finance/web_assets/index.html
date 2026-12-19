@@ -35,6 +35,11 @@
       <strong id="page-name">金融问答</strong>
       <div class="spacer"></div>
       <span id="connection">连接中</span>
+      <select id="model-mode" class="filter" aria-label="选择回答模式" hidden>
+        <option value="snapshot">快照问答</option>
+        <option value="local">Qwen2.5-0.5B</option>
+        <option value="setup">下载或配置模型…</option>
+      </select>
       <button id="dataset" data-icon="database"><span>数据源</span><i data-icon="down"></i></button>
       <progress id="sync-progress" class="sync-bar" aria-label="金十数据同步中" hidden></progress>
     </header>

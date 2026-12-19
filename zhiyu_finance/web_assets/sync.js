@@ -238,6 +238,14 @@ const dayName = { complete: "完整", partial: "部分", missing: "缺失", demo
 const shift = (day, n) => new Date(Date.parse(day) + n * 86400000).toISOString().slice(0, 10);
 const spans = rows => rows?.map(([a, b]) => a + "–" + b).join("、") || "无可证区间";
 
+export function modelLabel(status) {
+  if (status.synthetic) return "离线演示";
+  if (status.mode === "snapshot") return "本地快照 · 无模型";
+  const kind = status.mode === "local" ? "本地模型" : status.remote_model ? "外部 API" : "本机 API";
+  const state = { checked: "启动自检通过", error: "调用失败", untested: "未自检" };
+  return kind + " · " + (state[status.model_state] || "未自检");
+}
+
 export function dashboard(status, choose, refresh) {
   const { dates, synthetic, timezone, articles, coverage } = status;
   const today = (synthetic && dates.at(-1)) || coverage?.today ||
@@ -311,7 +319,7 @@ export function dashboard(status, choose, refresh) {
     metric("今天双路截至", info(today).through || "—", "UTC+8 · 断档见下方"));
   const root = el("section", "dashboard",
     el("div", "eval-head", el("h1", "", "数据概览"), reload),
-    el("p", "muted", synthetic ? "合成演示库 · 所有报价和事件仅用于演示。" : "本地新闻库 · " + timezone),
+    el("p", "muted", modelLabel(status) + (synthetic ? " · 所有报价和事件仅用于演示。" : " · " + timezone)),
     scores, panel, range);
   $("#result").replaceChildren(root);
   updateControls();

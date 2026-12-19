@@ -11,9 +11,19 @@ def check_onboarding(browser, url, width, height):
     page.set_default_timeout(6000)
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
-    page.route("**/api/status", lambda route: route.fulfill(json={
-        "synthetic": False, "articles": 0, "dates": [], "mode": "snapshot", "timezone": "UTC+8",
-    }))
+    status = dict(synthetic=False, articles=0, dates=[], mode="snapshot", timezone="UTC+8",
+                  local_option="Qwen2.5-0.5B", model_state="off", missing_models=["Qwen/Qwen2.5-0.5B-Instruct"])
+    requests = []
+    page.route("**/api/status", lambda route: route.fulfill(json=status))
+
+    def switch(route):
+        mode = route.request.post_data_json["mode"]
+        requests.append(route.request.post_data_json)
+        assert route.request.headers["x-zhiyu-client"] == "workbench"
+        status.update(mode=mode, model_state="checked" if mode == "local" else "off", missing_models=[])
+        route.fulfill(json={"mode": mode})
+
+    page.route("**/api/model", switch)
     state = dict(enabled=True, configured=False, can_save=True, direct=True,
                  auto=False, interval=60, result="idle", running=False, verifying=False)
     page.route("**/api/sync", lambda route: route.fulfill(json=state))
@@ -26,6 +36,27 @@ def check_onboarding(browser, url, width, height):
     page.route("**/api/sync/token", save)
     page.goto(url)
     expect(page.locator("#sync-settings")).not_to_have_attribute("hidden", "")
+    selector = page.locator("#model-mode")
+    expect(selector).to_be_visible()
+    selector.select_option("local")
+    download = page.get_by_role("button", name="下载并切换到 Qwen")
+    expect(download).to_be_visible()
+    page.once("dialog", lambda d: d.dismiss())
+    download.click()
+    expect(selector).to_have_value("snapshot")
+    assert not requests
+    page.once("dialog", lambda d: d.accept())
+    download.click()
+    expect(page.locator("#connection")).to_contain_text("启动自检通过")
+    assert requests == [{"mode": "local", "confirm_download": "DOWNLOAD"}]
+    expect(selector).to_have_value("local")
+    assert page.evaluate("document.documentElement.scrollWidth") <= width
+    selector.select_option("setup")
+    expect(page.locator("#detail")).to_contain_text("DOWNLOAD")
+    page.keyboard.press("Escape")
+    expect(selector).to_have_value("local")
+    selector.select_option("snapshot")
+    expect(page.locator("#connection")).to_contain_text("无模型")
     page.get_by_role("button", name="查看接入步骤").click()
     page.get_by_role("button", name="打开数据概览").click()
     page.get_by_role("button", name="配置 Token", exact=True).click()

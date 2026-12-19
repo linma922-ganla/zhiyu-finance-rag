@@ -22,6 +22,7 @@ Issues = "https://github.com/linma922-ganla/zhiyu-finance-rag/issues"
 zhiyu-doctor = "zhiyu_finance.doctor:main"
 zhiyu-import = "zhiyu_finance.import_news:main"
 zhiyu-web = "zhiyu_finance.web:main"
+zhiyu-web-setup = "zhiyu_finance.web_setup:main"
 zhiyu-finance = "zhiyu_finance.__main__:main"
 zhiyu-build-demo = "zhiyu_finance.demo.build_demo_db:main"
 

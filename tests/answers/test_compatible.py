@@ -15,7 +15,8 @@ class EndpointTests(unittest.TestCase):
     def setUp(self):
         settings = {"ZHIYU_CHAT_BASE_URL": "http://127.0.0.1:11434/v1/",
                     "ZHIYU_CHAT_API_KEY": "private-test-key", "ZHIYU_CHAT_MODEL": "local-small"}
-        self.enterContext(patch.dict(os.environ, settings, clear=True))
+        # On Windows the HTTP transport imports libraries that require PATH.
+        self.enterContext(patch.dict(os.environ, {**settings, "ZHIYU_ALLOW_REMOTE_MODEL": "0"}))
         self.endpoint = ChatEndpoint.configured()
         self.transport = self.enterContext(patch.object(httpx.HTTPTransport, "handle_request"))
 

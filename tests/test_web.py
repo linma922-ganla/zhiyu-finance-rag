@@ -129,6 +129,44 @@ class SyncRoutesTests(unittest.TestCase):
         return self.enterContext(TestClient(create_app(mode, self.path),
                                  base_url=self.headers["origin"], client=(host, 55555)))
 
+    def test_download_needs_consent_and_failed_download_keeps_snapshot(self):
+        from zhiyu_finance import config, web_setup
+        root = self.path.parent
+        with patch.multiple(config, ROOT=root, GEN_DIR=root / "models/qwen-05b",
+                            EMBED_DIR=root / "models/multilingual-minilm"), patch.object(
+                web_setup, "install_defaults", side_effect=web_setup.SetupError("下载失败")) as install:
+            client = self.client()
+            self.assertEqual(len(client.get("/api/status").json()["missing_models"]), 2)
+            def change(**data):
+                return client.post("/api/model", headers=self.headers, json=data)
+            self.assertEqual(change(mode="local").status_code, 409)
+            self.assertEqual(change(mode="local", confirm_download=True).status_code, 422)
+            self.assertEqual(change(mode="snapshot", confirm_download="DOWNLOAD").status_code, 409)
+            self.assertEqual(change(mode="local", confirm_download="DOWNLOAD", repo="other").status_code, 422)
+            install.assert_not_called()
+            self.assertEqual(change(mode="local", confirm_download="DOWNLOAD").status_code, 409)
+            install.assert_called_once_with(config)
+            self.assertEqual(client.get("/api/status").json()["mode"], "snapshot")
+
+    def test_model_switch_is_local_only_and_failure_keeps_snapshot(self):
+        client = self.client()
+        self.assertTrue(client.get("/api/status").json()["local_option"])
+        change = {"mode": "local"}
+        self.assertEqual(client.post("/api/model", json=change).status_code, 403)
+        self.assertEqual(client.post("/api/model", headers=self.headers,
+                                     json=dict(change, path="private")).status_code, 422)
+        with patch("zhiyu_finance.doctor.diagnose", return_value=[]), patch(
+                "zhiyu_finance.web.Service.probe_model", side_effect=RuntimeError("secret")) as probe:
+            failed = client.post("/api/model", headers=self.headers, json=change)
+            self.assertEqual(failed.status_code, 503)
+            self.assertNotIn("secret", failed.text)
+            self.assertEqual(client.get("/api/status").json()["mode"], "snapshot")
+            probe.side_effect = None
+            self.assertEqual(client.post("/api/model", headers=self.headers, json=change).status_code, 200)
+            self.assertEqual(client.get("/api/status").json()["mode"], "local")
+            self.assertEqual(client.post("/api/model", headers=self.headers,
+                                         json={"mode": "snapshot"}).json()["mode"], "snapshot")
+
     def test_disabled_in_demo_read_only_and_network_deployments(self):
         demo = self.client("demo")
         with patch.dict(os.environ, ZHIYU_WEB_SYNC="0"):
@@ -136,6 +174,7 @@ class SyncRoutesTests(unittest.TestCase):
         with patch.dict(os.environ, ZHIYU_WEB_BIND="0.0.0.0"):
             public = self.client()
         for client in [demo, readonly, public]:
+            self.assertEqual(client.post("/api/model", headers=self.headers, json={"mode": "local"}).status_code, 403)
             self.assertEqual(client.get("/api/sync").json(), {"enabled": False})
             self.assertEqual(client.post("/api/sync", headers=self.headers, json={"days": 1}).status_code, 403)
 

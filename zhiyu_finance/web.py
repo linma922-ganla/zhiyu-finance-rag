@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, StrictBool, field_
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import sync_ledger
+from . import config, sync_ledger
 from .compatible import ChatEndpoint
 from .config import DEMO_DB, SOURCE_DB
 from .cpi_review import CpiRelease
@@ -25,6 +25,12 @@ from .generator import LocalModelError
 from .releases import ReleaseComparison
 from .snapshot import SnapshotRag, temporary_demo
 from .web_sync import WebSync, WebSyncError
+
+
+class ModeChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mode: Literal["snapshot", "local"]
+    confirm_download: Literal["DOWNLOAD"] | None = None
 
 
 class TokenChange(BaseModel):
@@ -145,10 +151,25 @@ class Service:
         self.mode = mode
         self.lock = Lock()  # Protect mutable coverage, encoder and generation state.
         self.endpoint = ChatEndpoint.configured() if mode == "compatible" else None
+        self.model_state = "untested" if mode in ("compatible", "local") else "off"
         if mode == "local":
             self.rag = FinanceRag(path)
         else:
             self.rag = SnapshotRag(path, demo=mode == "demo", completion=self.endpoint)
+
+    def probe_model(self):
+        """Exercise the actual model without indexing or transmitting news."""
+        prompt = "仅回复：测试成功"
+        if self.mode == "local":
+            from .generator import generate_local
+            self.rag.encoder.encode(["模型自检"], show_progress_bar=False)
+            if not generate_local(prompt, max_new_tokens=16).strip():
+                raise LocalModelError("本地生成返回空文本，请检查模型与对话模板。")
+        elif self.endpoint:
+            self.endpoint(prompt, max_new_tokens=64)
+        else:
+            return
+        self.model_state = "checked"
 
     def status(self, *, allow_empty=False):
         with self.lock:
@@ -170,14 +191,19 @@ class Service:
                             articles = coverage["articles"]
             elif not allow_empty:
                 raise EmptyCorpusError("找不到本地新闻库。")
-            return {"coverage": coverage, "mode": self.mode, "remote_model": bool(self.endpoint and self.endpoint.remote),
+            return {"coverage": coverage, "mode": self.mode, "model_state": self.model_state,
+                    "remote_model": bool(self.endpoint and self.endpoint.remote),
                     "synthetic": self.rag.demo, "articles": articles, "dates": dates,
                     "timezone": "UTC+8", "max_question_chars": MAX_QUESTION_CHARS}
 
     def ask(self, question: str) -> Answer:
         start = perf_counter()
         with self.lock:
-            result = self.rag.answer(question)
+            try:
+                result = self.rag.answer(question)
+            except LocalModelError:
+                self.model_state = "error"
+                raise
         route = result["route"]
         sources = [{"ref": n, **row} for n, row in enumerate(result["sources"], 1)]
         status = "sourced"
@@ -194,13 +220,14 @@ class Service:
 
 UNAVAILABLE = (LocalModelError, EmptyCorpusError, sqlite3.Error, OSError)
 FAILURE = "暂时无法读取新闻库或模型，请检查服务端配置。"
+MODEL_FAILURE = "模型调用失败。请检查模型目录、设备内存或兼容服务，重新运行 python -m zhiyu_finance.web_setup 自检。"
 
 
 def event(kind: str, data: dict) -> str:
     return f"event: {kind}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
-def create_app(mode: str | None = None, source: Path | None = None) -> FastAPI:
+def create_app(mode: str | None = None, source: Path | None = None, *, probe=False) -> FastAPI:
     mode = mode or os.environ.get("ZHIYU_WEB_MODE", "demo")
     if mode not in {"demo", "snapshot", "local", "compatible"}:
         raise ValueError("ZHIYU_WEB_MODE 仅支持 demo、snapshot、local、compatible")
@@ -210,10 +237,19 @@ def create_app(mode: str | None = None, source: Path | None = None) -> FastAPI:
                and os.getenv("ZHIYU_WEB_SYNC") == "1"
                and os.getenv("ZHIYU_WEB_BIND", "127.0.0.1") in {"127.0.0.1", "::1"})
 
+    checked = None
+    switchable = managed and mode in ("snapshot", "local")
+    switch_lock = Lock()
+    default_pair = (config.GEN_DIR.resolve() == (config.ROOT / "models/qwen-05b").resolve()
+                    and config.EMBED_DIR.resolve() == (config.ROOT / "models/multilingual-minilm").resolve())
+    if probe and mode in ("local", "compatible"):
+        checked = Service(mode, source or SOURCE_DB)
+        checked.probe_model()
+
     @asynccontextmanager
     async def lifespan(app):
         with (temporary_demo() if mode == "demo" else nullcontext(source or SOURCE_DB)) as path:
-            app.state.service = Service(mode, path)
+            app.state.service = checked or Service(mode, path)
             sync = app.state.sync = WebSync(path) if managed else None
             try:
                 if sync:
@@ -244,6 +280,8 @@ def create_app(mode: str | None = None, source: Path | None = None) -> FastAPI:
 
     @app.exception_handler(RequestValidationError)
     async def invalid_question(request, exc):
+        if request.url.path == "/api/model":
+            return JSONResponse({"detail": "请选择快照或本机已配置的模型。"}, status_code=422)
         if request.url.path.startswith("/api/sync"):
             return JSONResponse({"detail": "请检查金十授权或同步参数。"}, status_code=422)
         return JSONResponse({"detail": f"请输入 1–{MAX_QUESTION_CHARS} 个字符的问题。"}, status_code=422)
@@ -266,7 +304,12 @@ def create_app(mode: str | None = None, source: Path | None = None) -> FastAPI:
     @app.get("/api/status")
     def status():
         try:
-            return app.state.service.status(allow_empty=managed)
+            result = app.state.service.status(allow_empty=managed)
+            if switchable:
+                result["local_option"] = "Qwen2.5-0.5B" if default_pair else "自定义本地模型"
+                from .web_setup import missing_defaults
+                result["missing_models"] = [repo for repo, _ in missing_defaults(config)] if default_pair else []
+            return result
         except UNAVAILABLE:
             raise HTTPException(503, FAILURE) from None
 
@@ -283,8 +326,41 @@ def create_app(mode: str | None = None, source: Path | None = None) -> FastAPI:
                     h.get("origin") != f"{request.url.scheme}://{request.url.netloc}"
                     or h.get("content-type", "").split(";")[0].strip().lower() != "application/json"
                 ))):
-            raise HTTPException(403, "仅支持在本机工作台管理金十同步。")
+            raise HTTPException(403, "仅支持在本机工作台管理此设置。")
         return app.state.sync
+
+    @app.post("/api/model")
+    def switch_model(request: Request, body: ModeChange):
+        manager(request)
+        if not switchable:
+            raise HTTPException(403, "当前服务不允许切换模型。")
+        with switch_lock:
+            current = app.state.service
+            if body.confirm_download:
+                if not default_pair or body.mode != "local":
+                    raise HTTPException(409, "只能下载预设的本地模型。")
+                from .web_setup import install_defaults, SetupError
+                try:
+                    install_defaults(config)
+                except SetupError as exc:
+                    raise HTTPException(409, str(exc)) from None
+            if body.mode == current.mode and current.model_state in ("off", "checked"):
+                return {"mode": current.mode}
+            with current.lock:
+                candidate = Service(body.mode, current.rag.source)
+                if body.mode == "local":
+                    from .doctor import diagnose
+                    try:
+                        for check in diagnose("local", True, current.rag.source):
+                            if not check["ok"] and check["item"] != "database":
+                                raise HTTPException(409, check["message"])
+                        candidate.probe_model()
+                    except HTTPException:
+                        raise
+                    except Exception:
+                        raise HTTPException(503, MODEL_FAILURE) from None
+                app.state.service = candidate
+                return {"mode": candidate.mode}
 
     @app.get("/api/sync", response_model=SyncStatus | DisabledSync)
     def sync_status(request: Request):
@@ -322,6 +398,8 @@ def create_app(mode: str | None = None, source: Path | None = None) -> FastAPI:
     def ask(body: Question):
         try:
             return app.state.service.ask(body.question)
+        except LocalModelError:
+            raise HTTPException(503, MODEL_FAILURE) from None
         except UNAVAILABLE:
             raise HTTPException(503, FAILURE) from None
 
@@ -333,6 +411,9 @@ def create_app(mode: str | None = None, source: Path | None = None) -> FastAPI:
             yield event("progress", {"stage": "search"})
             try:
                 result = await run_in_threadpool(app.state.service.ask, body.question)
+            except LocalModelError:
+                yield event("error", {"detail": MODEL_FAILURE})
+                return
             except UNAVAILABLE:
                 yield event("error", {"detail": FAILURE})
                 return
@@ -344,10 +425,13 @@ def create_app(mode: str | None = None, source: Path | None = None) -> FastAPI:
     return app
 
 
-def main():
+def main(*, probe=False):
     import uvicorn
 
-    uvicorn.run(create_app(), host=os.getenv("ZHIYU_WEB_BIND", "127.0.0.1"), port=8000,
+    app = create_app(probe=probe)
+    if probe:
+        print("模型自检通过。请在服务启动后打开 http://127.0.0.1:8000")
+    uvicorn.run(app, host=os.getenv("ZHIYU_WEB_BIND", "127.0.0.1"), port=8000,
                 proxy_headers=not (os.getenv("ZHIYU_WEB_SYNC") == "1"))
 
 

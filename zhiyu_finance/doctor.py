@@ -26,7 +26,7 @@ def diagnose(mode: str, web: bool, source: Path) -> list[dict]:
         findings.append({"item": item, "ok": bool(valid), "message": ok if valid else help_text})
 
     check("python", sys.version_info[:2] == (3, 12), "Python 3.12", "请使用 Python 3.12。")
-    missing = [mod for mod in ("numpy", "langgraph", "pydantic", "httpx", "dotenv") if not find_spec(mod)]
+    missing = [mod for mod in ("numpy", "langgraph", "pydantic", "httpx", "dotenv", "cryptography") if not find_spec(mod)]
     check("core", not missing, "已安装核心依赖", "缺少模块 " + ", ".join(missing) + "，请重新安装核心依赖。")
     check("glossary", config.GLOSSARY_PATH.is_file(), "词典文件存在", "请检查 ZHIYU_GLOSSARY。")
     if web:
@@ -35,7 +35,7 @@ def diagnose(mode: str, web: bool, source: Path) -> list[dict]:
         assets = config.PACKAGE_DIR / "web_assets"
         check("ui", all((assets / name).is_file() for name in (
             "index.html", "mark.svg", "style.css", "app.js", "answer.js", "ui.js",
-            "evaluation.js", "evaluation.json")), "页面资源齐全", "请重新安装含页面资源的软件包。")
+            "evaluation.js", "evaluation.json", "guide.js", "sync.js")), "页面资源齐全", "请重新安装含页面资源的软件包。")
     if missing:
         return findings
 

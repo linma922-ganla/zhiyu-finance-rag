@@ -328,6 +328,15 @@ input.filter { flex: 1; min-width: 150px }
 .sync-row .sync-bar { width: min(72%,500px) }
 #sync-progress { position: absolute; height: 3px; bottom: 0; left: 0 }
 header { position: relative }
+#model-mode { max-width: 164px; min-width: 0; text-overflow: ellipsis }
+@media (max-width: 1100px) {
+  header:has(#model-mode:not([hidden])) #connection { display: none }
+  #model-mode { max-width: 130px }
+}
+@media (max-width: 540px) {
+  header:has(#model-mode:not([hidden])) #page-name { display: none }
+  #model-mode { flex: 1; max-width: 145px }
+}
 #workspace:has(#sync-panel) #sync-progress { display: none }
 @media (max-width:720px) {
   .dashboard { gap: 14px }

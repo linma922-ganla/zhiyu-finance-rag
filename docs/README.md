@@ -97,6 +97,8 @@ zhiyu-web
 - 在「评测中心」查看 [96 题回归结果](../tests/finance_zh/README.md)。选中「基线错、本版对」，搜索 F024，展开美油和布油被混淆的原始案例。
 - 问「布伦特原油日内最低价是多少？」这里有收盘价，却没有日内最低价。系统会指出缺少哪项证据。
 
+**用自己的新闻和模型**　从 GitHub 克隆后，在仓库根目录运行 `python -m zhiyu_finance.web_setup`，Windows 也可运行 `scripts\start_web.bat`。选择快照、默认 Qwen + MiniLM、自备模型目录或兼容 API。本地推理需先安装 `python -m pip install -e ".[web,local-models]"`。仅确认后下载权重。[首次启动和自检](web.md#首次启动向导)
+
 [运行模式与 FastAPI](web.md) · [导入个人 CSV 或 JSONL](import.md) · [结构化事实核验](fact-verification.md) · [软件包发布](releasing.md)
 
 ## 知乎实践笔记
