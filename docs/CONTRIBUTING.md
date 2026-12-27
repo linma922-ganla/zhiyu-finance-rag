@@ -4,6 +4,10 @@
 
 **有一道财经问题想试？** 按你平时看盘或写晨报的说法提问，再写一句你希望答案交代什么。例如，“昨天美油收多少？”可以补充你关心的是哪一天、哪个合约，以及要收盘价还是结算价。如果知域已经给过答案，附上答错的那一句和它引用的品种，其他人就能复查。[提交一道真实问题](https://github.com/linma922-ganla/zhiyu-finance-rag/issues/new?template=question.yml)
 
+## 不写代码也能帮忙
+
+打开 [人工标注招募 #10](https://github.com/linma922-ganla/zhiyu-finance-rag/issues/10)，任选一道虚构的金融题，按「题号｜判断｜证据和一句理由」回复。判断可填通过、不通过或待讨论。只需 GitHub 账号。也可以只报名参加后续独立标注。遇到错引、拒答或部分回答时，见[人工标注速查表](annotation.md)。
+
 ## 第一次提交代码
 
 从 [good first issue](https://github.com/linma922-ganla/zhiyu-finance-rag/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22) 里选一个问题，或先在 Issue 里说明可复现的输入与预期结果。Fork 仓库，克隆自己的副本并新建分支。

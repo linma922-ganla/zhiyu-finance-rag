@@ -27,7 +27,7 @@ zhiyu-finance = "zhiyu_finance.__main__:main"
 zhiyu-build-demo = "zhiyu_finance.demo.build_demo_db:main"
 
 [tool.setuptools]
-packages = ["zhiyu_finance", "zhiyu_finance.demo", "zhiyu_finance.glossary"]
+packages = ["zhiyu_finance", "zhiyu_finance.meta", "zhiyu_finance.demo", "zhiyu_finance.glossary"]
 include-package-data = false
 
 [tool.setuptools.package-dir]

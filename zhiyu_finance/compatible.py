@@ -2,10 +2,17 @@
 from dataclasses import dataclass, field
 import ipaddress
 import os
+from time import perf_counter
 
 import httpx
 
-from .generator import LocalModelError, PromptTooLong, SYSTEM_PROMPT
+from .generator import LocalModelError, PromptTooLong, SYSTEM_PROMPT, _trace_text
+from .meta.trace import active, emit
+
+
+def _usage_count(usage, field):
+    value = usage.get(field) if isinstance(usage, dict) else None
+    return value if type(value) is int and value >= 0 else None
 
 
 @dataclass(frozen=True)
@@ -42,24 +49,51 @@ class ChatEndpoint:
                    name, remote, os.getenv("ZHIYU_CHAT_API_KEY", "").strip())
 
     def __call__(self, prompt: str, *, max_new_tokens: int) -> str:
+        tracing = active()
         if len(prompt) > 16000:
+            if tracing:
+                emit("model_error", backend="compatible", failure_kind="context_limit", latency_ms=0.0)
             raise PromptTooLong("问题和证据过长，请缩小提问范围。")
         headers = {"Authorization": "Bearer " + self.token} if self.token else {}
         body = {"model": self.name, "temperature": 0, "stream": False, "max_tokens": max_new_tokens,
                 "messages": [{"role": "system", "content": SYSTEM_PROMPT},
                              {"role": "user", "content": prompt}]}
+        if tracing:
+            failure = "invalid_response"
+            emit("model_input", backend="compatible", model="compatible", max_new_tokens=max_new_tokens,
+                 messages=[{"role": m["role"], "content": _trace_text(m["content"], self.token)}
+                           for m in body["messages"]])
+            start = perf_counter()
         try:
             # No proxy inheritance, implicit retries or redirects carrying model credentials.
             timeout = httpx.Timeout(60, connect=5)
             with httpx.Client(timeout=timeout, trust_env=False, follow_redirects=False) as client:
                 response = client.post(self.url, headers=headers, json=body)
                 response.raise_for_status()
-                choice = response.json()["choices"][0]
+                payload = response.json()
+                choice = payload["choices"][0]
                 content = choice["message"]["content"]
-                if (choice.get("finish_reason") not in (None, "stop") or not isinstance(content, str)
+                finish = choice.get("finish_reason")
+                if (finish not in (None, "stop") or not isinstance(content, str)
                         or not content.strip() or len(content) > 8192):
+                    if tracing:
+                        failure = "truncated" if finish == "length" else "invalid_response"
                     raise ValueError
+                if tracing:
+                    usage = payload.get("usage")
+                    emit("model_output", backend="compatible", model="compatible",
+                         raw=_trace_text(content, self.token), finish_reason=finish or "unknown",
+                         input_tokens=_usage_count(usage, "prompt_tokens"),
+                         output_tokens=_usage_count(usage, "completion_tokens"),
+                         latency_ms=(perf_counter() - start) * 1000)
                 return content.strip()
-        except (httpx.HTTPError, ValueError, TypeError, KeyError, IndexError):
+        except (httpx.HTTPError, ValueError, TypeError, KeyError, IndexError) as exc:
             # Provider errors may echo authorization headers, prompts or private text.
+            if tracing:
+                if isinstance(exc, httpx.TimeoutException):
+                    failure = "timeout"
+                elif isinstance(exc, httpx.HTTPError):
+                    failure = "http_error"
+                emit("model_error", backend="compatible", failure_kind=failure,
+                     latency_ms=(perf_counter() - start) * 1000)
             raise LocalModelError("模型服务不可用或回答不完整，请检查服务端和模型配置。") from None

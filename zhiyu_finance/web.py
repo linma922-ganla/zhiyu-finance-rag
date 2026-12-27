@@ -25,6 +25,7 @@ from .generator import LocalModelError
 from .releases import ReleaseComparison
 from .snapshot import SnapshotRag, temporary_demo
 from .web_sync import WebSync, WebSyncError
+from .web_annotation import install_annotations
 
 
 class ModeChange(BaseModel):
@@ -227,7 +228,8 @@ def event(kind: str, data: dict) -> str:
     return f"event: {kind}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
-def create_app(mode: str | None = None, source: Path | None = None, *, probe=False) -> FastAPI:
+def create_app(mode: str | None = None, source: Path | None = None, *, probe=False,
+               annotation_db: Path | None = None) -> FastAPI:
     mode = mode or os.environ.get("ZHIYU_WEB_MODE", "demo")
     if mode not in {"demo", "snapshot", "local", "compatible"}:
         raise ValueError("ZHIYU_WEB_MODE 仅支持 demo、snapshot、local、compatible")
@@ -288,6 +290,8 @@ def create_app(mode: str | None = None, source: Path | None = None, *, probe=Fal
 
     assets = Path(__file__).with_name("web_assets")
     app.mount("/assets", StaticFiles(directory=assets), name="assets")
+    install_annotations(app, db=annotation_db)
+    install_annotations(app, db=annotation_db, split="dev")
 
     @app.get("/", include_in_schema=False)
     def home():

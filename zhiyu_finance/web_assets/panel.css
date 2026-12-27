@@ -1,0 +1,42 @@
+#controls { margin: 0 }
+legend { font-size: 17px; font-weight: 650; margin-bottom: 10px; padding: 0 }
+.segments { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-bottom: 20px }
+.segments button { padding: 9px 0; font-size: 14px }
+#grades { grid-template-columns: repeat(5, 1fr) 1.7fr; margin: 10px 0 6px }
+#grades button { font-size: 16px }
+#grades button:last-child { font-size: 13px }
+button[aria-pressed=true] { background: var(--pale); color: var(--teal); border-color: var(--teal); box-shadow: inset 0 0 0 1px var(--teal) }
+#decision, #refresh, #freeze { margin-left: auto }
+#decision.fail { background: #fff0ea; color: #a34118 }
+#anchor { min-height: 24px; margin-bottom: 12px }
+#faults h3 { margin-top: 12px }
+#errors { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 15px }
+#errors button { font-size: 13px; padding: 5px 10px }
+#controls > .row label { border: 0; padding: 0; font-weight: 600; margin: 0 }
+summary { color: var(--teal); cursor: pointer; font-size: 14px; font-weight: 600; padding: 10px 0 }
+#expert { border-top: 1px solid var(--line); margin: 15px 0 }
+#expert label { padding: 0; border: 0; font-size: 14px; display: grid; grid-template-columns: 1fr 1.2fr }
+#expert select, #expert input { padding: 7px; font: inherit; width: 100%; height: auto; border: 1px solid #cddbdd; background: white; border-radius: 6px; color: var(--ink); min-width: 0 }
+#expert input { margin: 4px 0 }
+#expert p, #anchor, #quality p { font-size: 13px }
+#claims section, #peers section { padding: 12px; margin: 12px 0; background: #f4f8f8; border-radius: 8px }
+#claims button, #add { padding: 6px 10px; font-size: 13px; margin-top: 8px }
+#peers p, #detail { white-space: pre-line }
+#issue, #alert { color: #9c4918 }
+#issue:not(:empty) { margin: 10px 0 }
+#quality { margin-bottom: 16px }
+#metrics { display: grid; grid-template-columns: repeat(6, minmax(0,1fr)); gap: 8px; margin: 12px 0 }
+#metrics div { background: #f2f7f7; border-radius: 8px; padding: 12px; font-size: 13px; color: var(--dim) }
+#metrics b { display: block; font-size: 20px; color: var(--ink) }
+#anchors { font-size: 14px }
+#anchors li { margin: 3px 0 }
+#waiting { margin: 8px 0 }
+#work nav button.flag { border-bottom: 3px solid #c08133 }
+button:disabled[aria-pressed=true] { opacity: 1 }
+#alert { position: sticky; top: 0; z-index: 2 }
+@media(max-width:810px) {
+  #metrics { grid-template-columns: repeat(3,minmax(0,1fr)) }
+  #quality .row { flex-wrap: wrap }
+  .segments button { font-size: 13px }
+  #controls { min-width: 0 }
+}

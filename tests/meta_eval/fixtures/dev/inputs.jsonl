@@ -1,0 +1,24 @@
+{"case_id": "599fb806dd7b4173ad7ebec1621d2f5a", "question": "北辰 6 月出口销量多少？", "evidence": [{"ref": 1, "text": "北辰 6 月总销量 4000 台。"}, {"ref": 2, "text": "北辰 6 月出口销量 800 台。"}], "answer": "材料不足，无法回答。", "citations": []}
+{"case_id": "8ffc62585b284955be1b5b8b18f6b345", "question": "该公司上半年营收多少，增长原因有披露吗？", "evidence": [{"ref": 1, "text": "公司上半年营收 12 亿元，同比增长 5%，未披露增长原因。"}], "answer": "上半年营收 12 亿元，同比增长 5%，未披露原因。", "citations": [1]}
+{"case_id": "9aec15603b5c4b48a63795408ea1680f", "question": "利率上调多少？", "evidence": [{"ref": 1, "text": "利率从 2.20% 调至 2.50%。"}], "answer": "上调 30 个百分点。", "citations": [1]}
+{"case_id": "921e08f2b9574f8cb64356be1878bf9d", "question": "WTI 当日收盘多少美元/桶？", "evidence": [{"ref": 1, "text": "WTI 原油收报 69.43 美元/桶。"}], "answer": "WTI 收盘为 69.43 美元/桶。", "citations": [1]}
+{"case_id": "7b44f98b1ed44628ac1e3d5a26ef4a3b", "question": "北辰 6 月出口销量多少？", "evidence": [{"ref": 1, "text": "北辰 6 月总销量 4000 台。"}], "answer": "材料不足，无法回答。", "citations": []}
+{"case_id": "b509ab114b3444d2a0ccdf675e95c2ef", "question": "2026-11-20 远帆科技10月在海外售出了多少台？", "evidence": [{"ref": 1, "text": "远帆科技10月销量为 31200 台。"}], "answer": "现有材料没有单列海外销量，无法回答。", "citations": []}
+{"case_id": "41cab10b164c4a77acf63d5d47f1225e", "question": "2026-11-20 星桥电子披露的本季营业收入是多少亿元？", "evidence": [{"ref": 1, "text": "星桥电子第三季度营业收入为 52.7 亿元。"}], "answer": "星桥电子第三季度营业收入为 52.7 亿元。", "citations": [1]}
+{"case_id": "b6b03e6aecc4475784786eb8ca01e6dc", "question": "远帆 10 月产量多少？", "evidence": [{"ref": 1, "text": "10 月产销表（单位：台）\n公司 | 产量 | 销量\n远帆科技 | 32500 | 31200"}], "answer": "远帆 10 月产量 32500 台。", "citations": [1]}
+{"case_id": "d15d4f73156541548ce5ccc8b46658d8", "question": "哪家企业三季度净利为 5.8 亿元？", "evidence": [{"ref": 1, "text": "三季度净利润表（单位：亿元）\n公司 | 净利润\n远帆科技 | 5.8\n星桥电子 | 6.1"}], "answer": "星桥电子三季度净利为 5.8 亿元。", "citations": [1]}
+{"case_id": "c3f1e379a4a14c4b90ef04bb42411b08", "question": "该公司拟回购的金额如何表述？", "evidence": [{"ref": 1, "text": "公司拟回购股份，金额不超过 10 亿元，未定具体金额。"}], "answer": "公司拟回购 10 亿元。", "citations": [1]}
+{"case_id": "f54bccf2a31741889cedc937ac00268e", "question": "2026-11-20 远帆科技10月在海外售出了多少台？", "evidence": [{"ref": 1, "text": "远帆科技10月销量为 31200 台。"}], "answer": "无法回答，因为远帆科技已退出海外市场。", "citations": []}
+{"case_id": "90487275e10e4c84bd24a85eadf6b4bf", "question": "WTI 当日收盘多少美元/桶？", "evidence": [{"ref": 1, "text": "WTI 原油收报 69.43 美元/桶。"}], "answer": "WTI 收盘为 69.34 美元/桶。", "citations": [1]}
+{"case_id": "a1b0482dfa8148c2bdca751fc1bd5371", "question": "青禾公告中全年营收 80 亿元是什么性质？", "evidence": [{"ref": 1, "text": "青禾公告：预计全年营收为 80 亿元，尚未公布实际值。"}], "answer": "80 亿元是已公布的全年实际营收。", "citations": [1]}
+{"case_id": "a1a5c31d9cde49ef8874558b6c515d88", "question": "远帆 10 月产量多少？", "evidence": [{"ref": 1, "text": "10 月产销表（单位：台）\n公司 | 产量 | 销量\n远帆科技 | 32500 | 31200"}], "answer": "远帆 10 月销量 32500 台。", "citations": [1]}
+{"case_id": "7828d1ac5eb5462584057d0cd3b96730", "question": "该公司上半年营收多少，增长原因有披露吗？", "evidence": [{"ref": 1, "text": "公司上半年营收 12 亿元，同比增长 5%，未披露增长原因。"}], "answer": "上半年营收 12 亿元，同比增长 5%，增长来自海外扩张。", "citations": [1]}
+{"case_id": "ea6de7b026c6453db8a0e3dda5683ba6", "question": "哪家企业三季度净利为 5.8 亿元？", "evidence": [{"ref": 1, "text": "三季度净利润表（单位：亿元）\n公司 | 净利润\n远帆科技 | 5.8\n星桥电子 | 6.1"}], "answer": "远帆科技三季度净利为 5.8 亿元。", "citations": [1]}
+{"case_id": "bcb4c69f65584f1791aa3ba0fe0a2d17", "question": "2026-11-20 星桥电子披露的本季营业收入是多少亿元？", "evidence": [{"ref": 1, "text": "星桥电子第三季度营业收入为 52.7 亿元。"}], "answer": "星桥电子第二季度营业收入为 52.7 亿元。", "citations": [1]}
+{"case_id": "b86678dc5a3340a7add470ef21ea4ad1", "question": "美油收盘多少？", "evidence": [{"ref": 1, "text": "WTI 原油收报 69.43 美元/桶。"}, {"ref": 2, "text": "布伦特原油收报 74.22 美元/桶。"}], "answer": "美油收报 69.43 美元/桶。", "citations": [1]}
+{"case_id": "adaae9baa5bc4e67ba41a102d45f9b31", "question": "美油收盘多少？", "evidence": [{"ref": 1, "text": "WTI 原油收报 69.43 美元/桶。"}, {"ref": 2, "text": "布伦特原油收报 74.22 美元/桶。"}], "answer": "美油收报 69.43 美元/桶。", "citations": [2]}
+{"case_id": "e94674a4233f437989ee3324a33f5044", "question": "青禾公告中全年营收 80 亿元是什么性质？", "evidence": [{"ref": 1, "text": "青禾公告：预计全年营收为 80 亿元，尚未公布实际值。"}], "answer": "80 亿元是预计全年营收。", "citations": [1]}
+{"case_id": "00dfcbd4c91a47efbb94283973994ee8", "question": "利率上调多少？", "evidence": [{"ref": 1, "text": "利率从 2.20% 调至 2.50%。"}], "answer": "上调 30 个基点。", "citations": [1]}
+{"case_id": "6b209ee5b538482c8f1dcec75d5d5389", "question": "该公司拟回购的金额如何表述？", "evidence": [{"ref": 1, "text": "公司拟回购股份，金额不超过 10 亿元，未定具体金额。"}], "answer": "公司拟回购不超过 10 亿元。", "citations": [1]}
+{"case_id": "f576343aafa44419922ea6a3ac3ef6cb", "question": "远帆 10 月海外销量多少？", "evidence": [{"ref": 1, "text": "远帆科技10月销量为 31200 台。"}], "answer": "海外销量 31200 台。", "citations": [1]}
+{"case_id": "353e463a58ad48deab4b2198e2b749c0", "question": "远帆 10 月海外销量多少？", "evidence": [{"ref": 1, "text": "远帆科技10月海外销量为 31200 台。"}], "answer": "海外销量 31200 台。", "citations": [1]}

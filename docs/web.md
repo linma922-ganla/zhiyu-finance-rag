@@ -9,6 +9,14 @@ zhiyu-web
 
 服务默认监听 [127.0.0.1:8000](http://127.0.0.1:8000)。源码开发时可以安装 `config/requirements-core.txt` 与 `config/requirements-web.txt`，执行 `python -m zhiyu_finance.web`。命令行离线体验可运行 `python -m zhiyu_finance --demo --lightweight --cli "美油和布油收盘价是多少？"`。[开发环境与测试](CONTRIBUTING.md#调试浏览器与接口)
 
+## 人工标注
+
+进入「人工标注 → 五级评分练习」可体验 [V2 评分页](http://127.0.0.1:8000/annotate/v2)。[V2 操作指南](annotation-v2.md) 说明双人标注、第三人复核、质量看板、冻结与模型比对。
+
+本机运行网页后，点击侧栏「人工标注」或访问 [四道练习题](http://127.0.0.1:8000/annotate)。新标签页不会清空问答历史。练习仅对本机回环连接开放，需要用户主目录可写。只读容器或公开代理请单独运行标注服务。
+
+邀请志愿者时，用[独立服务与回收步骤](annotation.md#维护者启动独立批次)生成每人专属的链接。独立服务没有问答、同步或结果查询管理接口，不需要模型、金十授权或 GitHub 登录。
+
 ## 首次启动向导
 
 从 GitHub 克隆后，在仓库根目录激活 Python 3.12 虚拟环境。只用快照或 API 时安装第一组依赖即可。用本地模型时改用第二组。

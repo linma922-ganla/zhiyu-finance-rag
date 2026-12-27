@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>五级标注 · 知域金融</title>
+  <link rel="icon" href="/assets/mark.svg">
+  <link rel="stylesheet" href="/assets/annotate.css">
+  <link rel="stylesheet" href="/assets/panel.css">
+  <script type="module" src="/assets/panel.js"></script>
+</head>
+<body>
+<header><div class="row wrap">
+  <img src="/assets/mark.svg" width="32" height="32" alt=""><b>知域金融</b><span>人工标注 · V2</span>
+  <button id="leave" hidden>退出</button>
+</div></header>
+<main class="wrap">
+  <div id="alert" role="alert" hidden><span></span> <button id="retry">重试</button></div>
+  <p id="loading" role="status">正在恢复标注进度…</p>
+  <section class="card" id="login" hidden>
+    <h1>进入独立标注</h1><p>使用私发的邀请链接或个人码继续。请勿分享个人码。</p>
+    <form id="enter"><label for="code">个人码</label>
+      <input id="code" type="password" autocomplete="off" required maxlength="64">
+      <button class="primary">进入标注</button></form>
+  </section>
+  <div id="desk" hidden>
+    <div class="intro row">
+      <div><h1 id="title"></h1><p id="intro"></p></div>
+      <button id="guide">评分规则</button>
+    </div>
+    <section id="quality" class="card" hidden>
+      <div class="row"><h2>批次质量</h2><span class="tag" id="split"></span>
+        <button id="refresh">刷新进度</button></div>
+      <p id="waiting"></p>
+      <div id="metrics"></div><p id="distribution"></p>
+      <details id="more"><summary>查看一致性与覆盖明细</summary><p id="detail"></p></details>
+      <div class="row"><button id="conflict">定位分歧题</button>
+        <button id="freeze" class="primary" hidden>冻结金标</button></div>
+    </section>
+    <section id="receipt" class="card" hidden>
+      <h2 id="receipt-title"></h2><p id="confirmation"></p>
+      <p>回执编号 <code id="number"></code></p>
+      <button id="download">下载我的标注</button>
+    </section>
+    <div id="work">
+      <section class="card track">
+        <div class="row"><b id="count"></b><progress aria-label="完成进度"></progress>
+          <span id="saved" role="status"></span></div>
+        <nav aria-label="选择题目"></nav>
+      </section>
+      <div class="columns">
+        <article class="card">
+          <div class="row"><span class="tag" id="sequence"></span> <span class="muted">问题</span></div>
+          <h2 id="ask" tabindex="-1"></h2>
+          <h3>可用材料 <small>点击编号引用</small></h3><ol id="evidence"></ol>
+          <h3>待审核回答</h3><div id="answer"></div>
+          <small>方括号是回答所引的材料，请核对原文与出处。</small>
+          <section id="reviews" hidden><h3>两份独立标注</h3><div id="peers"></div></section>
+        </article>
+        <section class="card judge">
+          <fieldset id="controls">
+            <legend>材料能回答多少？</legend>
+            <div class="segments" id="ability"></div>
+            <div class="row"><h2>回答质量</h2><span id="decision" class="tag"></span></div>
+            <div class="segments" id="grades"></div>
+            <p id="anchor"></p>
+            <div id="faults" hidden>
+              <h3>哪里有问题？ <small>至少选一项</small></h3>
+              <div id="errors"></div>
+            </div>
+            <div class="row"><label for="reason">一句理由</label><small id="limit"></small></div>
+            <textarea id="reason" maxlength="300" rows="2" placeholder="用一句话说明材料支持了什么，或缺了什么。"></textarea>
+            <details id="expert">
+              <summary>分项评分和断言核验 · 可选</summary>
+              <div id="dimensions"></div>
+              <p>分项同样按 1–5 分填写。不确定时留空。</p>
+              <div id="claims"></div>
+              <button id="add">＋ 添加断言</button>
+            </details>
+          </fieldset>
+          <p id="issue" role="status"></p>
+          <div class="row actions"><button id="prev">上一题</button><button id="save">保存进度</button>
+            <button id="next" class="primary">下一题</button></div>
+        </section>
+      </div>
+      <div class="bottom row"><p id="hint"></p><button class="primary" id="submit" disabled>提交本批</button></div>
+    </div>
+  </div>
+</main>
+<dialog id="rules" aria-labelledby="guide-title">
+  <h2 id="guide-title">统一评分规则 · 2.0</h2>
+  <p>先判断材料可答程度，再按回答本身评分。能回答的部分要回答，未披露的信息要说明。恰当拒答也可给 5 分。</p>
+  <ol id="anchors"></ol>
+  <p>4–5 分通过，1–3 分不通过。主体、期间、数值、单位等关键事实错误最高 2 分。判断有错须选择错误类型。</p>
+  <p>待讨论仅用于无法裁决的题，不能代替缺乏依据时的不通过。待讨论不计分。原始材料、答案和个人码请勿公开。</p>
+  <button class="primary">知道了</button>
+</dialog>
+<dialog id="confirm-box" aria-labelledby="confirm-title">
+  <h2 id="confirm-title"></h2><p id="summary"></p>
+  <div class="row"><button id="cancel">返回检查</button><button id="confirm" class="primary">确认提交</button></div>
+</dialog>
+</body></html>

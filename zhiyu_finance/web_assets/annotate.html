@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>人工标注 · 知域金融</title>
+  <link rel="icon" href="/assets/mark.svg">
+  <link rel="stylesheet" href="/assets/annotate.css">
+  <script type="module" src="/assets/annotate.js"></script>
+</head>
+<body>
+<header><div class="row wrap">
+  <img src="/assets/mark.svg" width="32" height="32" alt=""><b>知域金融</b><span>人工标注</span>
+  <button id="leave" hidden>退出</button>
+</div></header>
+<main class="wrap">
+  <div id="alert" role="alert" hidden><span></span> <button id="retry">重试</button></div>
+  <section id="login" class="card" hidden>
+    <h1>独立标注</h1>
+    <p>打开维护者私发的个人链接，或粘贴个人码。请勿转发，它可以恢复你的进度。</p>
+    <form id="enter">
+      <label for="code">个人码</label>
+      <input id="code" type="password" autocomplete="off" required maxlength="128">
+      <button class="primary">进入标注</button>
+    </form>
+  </section>
+  <p id="loading" role="status">正在读取个人进度…</p>
+  <div id="work" hidden>
+    <div class="intro row">
+      <div>
+        <h1 id="title"></h1>
+        <p id="intro"></p>
+      </div>
+      <a href="/annotate/v2" id="scored" hidden>五级评分练习 →</a>
+      <button id="guide">标注规则</button>
+    </div>
+    <section id="receipt" class="card" hidden aria-live="polite">
+      <h2>已提交</h2><p id="confirmation"></p><p>回执编号 <code id="number"></code></p>
+      <button id="download">下载我的标注</button>
+    </section>
+    <section class="card track">
+      <div class="row"><b id="count"></b><progress aria-label="完成进度"></progress>
+        <span id="saved" role="status"></span></div>
+      <nav aria-label="选择题目"></nav>
+    </section>
+    <div class="columns">
+      <article class="card">
+        <div class="row"><span class="tag" id="sequence"></span> <span class="muted">问题</span></div>
+        <h2 id="ask" tabindex="-1"></h2>
+        <h3>可用材料 <small>点编号可插入理由</small></h3><ol id="evidence"></ol>
+        <h3>待审核回答</h3>
+        <div id="answer"></div>
+        <small>方括号标出回答引用的材料。请同时核对事实和引用。</small>
+      </article>
+      <section class="card judge">
+        <h2>这条回答能通过审核吗？</h2>
+        <fieldset id="choices" aria-label="你的判断">
+          <label><input type="radio" name="verdict" value="PASS"><b>通过</b><span>完整、有依据或合理拒答</span></label>
+          <label><input type="radio" name="verdict" value="FAIL"><b>不通过</b><span>有错误、漏答或无依据</span></label>
+          <label><input type="radio" name="verdict" value="UNSURE"><b>待讨论</b><span>题意不清或材料冲突</span></label>
+        </fieldset>
+        <div class="row"><label for="reason">一句理由</label><small id="limit"></small></div>
+        <textarea id="reason" maxlength="300" rows="3" placeholder="写出关键原文或缺失的信息，说明判断依据。"></textarea>
+        <div class="row actions">
+          <button id="prev">上一题</button><button id="save">保存进度</button>
+          <button id="next" class="primary">下一题</button>
+        </div>
+      </section>
+    </div>
+    <div class="row bottom">
+      <span id="hint"></span><button class="primary" id="submit" disabled>提交本批</button>
+    </div>
+  </div>
+</main>
+<dialog id="rules" aria-labelledby="rule-title">
+  <h2 id="rule-title">怎样判断</h2>
+  <p>只看题内材料，不查外部信息，不请模型代答。逐项核对主体、时间、数字、单位、限定词和出处。</p>
+  <p><b>通过</b>　每一问都有交代。允许准确换算和同义表达。材料不足时，回答已知部分并指出缺口也可以通过。</p>
+  <p><b>不通过</b>　有一处实质错误就选此项。例如把计划当成事实、事实正确却引错来源，或编造拒答理由。</p>
+  <p><b>待讨论</b>　题意含糊或材料冲突导致无法判断。若回答捏造材料没有的事实，应选不通过。</p>
+  <p>可以跳过再回来。每题选一项并写一句理由后才能提交。请勿填写联系方式或敏感信息。</p>
+  <button class="primary">知道了</button>
+</dialog>
+<dialog id="review" aria-labelledby="review-title">
+  <h2 id="review-title">确认提交本批？</h2>
+  <p id="summary"></p>
+  <div class="row"><button id="cancel">返回检查</button><button id="confirm" class="primary">确认提交</button></div>
+</dialog>
+</body>
+</html>
